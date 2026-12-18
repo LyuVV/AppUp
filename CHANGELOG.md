@@ -1,0 +1,31 @@
+## [Unreleased]
+
+### Changed
+- Renamed the library and NuGet package to `AppUp`: namespace `AppUp`, package id `AppUp`, DI registration `AddAppUp`.
+- Repository moved to https://github.com/LyuVV/AppUp.
+
+## [2.0.0] - 2026-09-25
+
+### Added
+- Multi-source support: `IUpdateSource` with GitHub Releases (`GitHubUpdateSource`) and URL version manifests (`ManifestUpdateSource`).
+- `UpdaterOptions` (bindable from the `Updater:` section) with `TagPrefix`, `AssetPrefix`, `Rid`, `IncludePrereleases` and `AutoRestart`.
+- Asset selection by name prefix and platform (RID) hint.
+- Downloads with SHA-256 verification and progress reporting.
+- `WindowsUpdateInstaller`: zip/single-file installation with automatic restart via a detached helper process.
+- `IUpdater` orchestrator: `CheckForUpdatesAsync`, `DownloadLatestAsync`, `DownloadAsync`, `InstallAsync`, `UpdateAsync`.
+- Dependency injection registration via `AddAppUp`.
+
+### Changed
+- `GitHubUpdateOptions`, `GitHubUpdateChecker`, `IUpdateChecker` and `AddAppUpdateChecker` are replaced by the new v2 API above.
+- Update checks now throw on transport/API errors at the source level; the `Updater` turns them into failed results.
+
+## [1.0.0] - 2026-09-24
+
+### Added
+- `IUpdateChecker` and `GitHubUpdateChecker` for checking application updates against GitHub Releases.
+- Semantic Versioning 2.0.0 comparison (`SemanticVersion`) with optional `v`/`V` tag prefix support.
+- Configurable options via `GitHubUpdateOptions`, bindable from the `AppUpdate:` configuration section.
+- Optional GitHub token support (via options or the `GITHUB_TOKEN` environment variable).
+- Dependency injection registration (`AddAppUpdateChecker`).
+- Sample console application using System.CommandLine.
+- xUnit test suite covering version comparison and HTTP behavior.

@@ -1,0 +1,309 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using AppUp;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace AppUp.Tests;
+
+public sealed class GitHubUpdateSourceTests
+{
+    private static string BuildSingleReleaseJson(string tag, bool prerelease, bool draft) => $$"""
+        [
+          {
+            "tag_name": "{{tag}}",
+            "name": "Release {{tag}}",
+            "html_url": "https://github.com/octocat/hello/releases/tag/{{tag}}",
+            "body": "Release notes for {{tag}}.",
+            "prerelease": {{prerelease.ToString().ToLowerInvariant()}},
+            "draft": {{draft.ToString().ToLowerInvariant()}},
+            "published_at": "2026-09-01T12:00:00Z",
+            "assets": [
+              {
+                "name": "app-{{tag}}.zip",
+                "size": 123456,
+                "browser_download_url": "https://github.com/octocat/hello/releases/download/{{tag}}/app-{{tag}}.zip",
+                "content_type": "application/zip"
+              }
+            ]
+          }
+        ]
+        """;
+
+    private static UpdateSourceOptions CreateOptions() => new()
+    {
+        Owner = "octocat",
+        Repository = "hello",
+        ApiBaseAddress = new Uri("https://api.github.test"),
+    };
+
+    private static GitHubUpdateSource CreateSource(UpdateSourceOptions options, HttpClient? httpClient = null)
+    {
+        return new GitHubUpdateSource(options, httpClient, NullLogger<GitHubUpdateSource>.Instance);
+    }
+
+    private static HttpClient CreateClient(HttpMessageHandler handler) => new(handler);
+
+    [Fact]
+    public async Task GetReleases_ParsesReleasesAndAssets()
+    {
+        var source = CreateSource(CreateOptions(), CreateClient(StubHttpMessageHandler.RespondJson(BuildSingleReleaseJson("2.1.0", false, false))));
+
+        IReadOnlyList<ReleaseInfo> releases = await source.GetReleasesAsync();
+
+        ReleaseInfo release = Assert.Single(releases);
+        Assert.Equal("2.1.0", release.TagName);
+        Assert.Equal("app-2.1.0.zip", Assert.Single(release.Assets).Name);
+        Assert.Equal(123456, Assert.Single(release.Assets).Size);
+        Assert.False(release.IsPrerelease);
+    }
+
+    [Fact]
+    public async Task DraftRelease_IsExcluded()
+    {
+        const string json = """
+            [
+              { "tag_name": "99.0.0", "prerelease": false, "draft": true, "published_at": "2026-09-01T12:00:00Z" },
+              { "tag_name": "1.5.0", "prerelease": false, "draft": false, "published_at": "2026-08-01T12:00:00Z" }
+            ]
+            """;
+
+        var source = CreateSource(CreateOptions(), CreateClient(StubHttpMessageHandler.RespondJson(json)));
+
+        IReadOnlyList<ReleaseInfo> releases = await source.GetReleasesAsync();
+
+        Assert.Single(releases);
+        Assert.Equal("1.5.0", releases[0].TagName);
+    }
+
+    [Fact]
+    public async Task GetReleases_SortsByPublishedDateDescending()
+    {
+        const string json = """
+            [
+              { "tag_name": "1.0.0", "prerelease": false, "draft": false, "published_at": "2026-01-01T12:00:00Z" },
+              { "tag_name": "2.0.0", "prerelease": false, "draft": false, "published_at": "2026-05-01T12:00:00Z" },
+              { "tag_name": "1.5.0", "prerelease": false, "draft": false, "published_at": "2026-03-01T12:00:00Z" }
+            ]
+            """;
+
+        var source = CreateSource(CreateOptions(), CreateClient(StubHttpMessageHandler.RespondJson(json)));
+
+        IReadOnlyList<ReleaseInfo> releases = await source.GetReleasesAsync();
+
+        Assert.Equal(["2.0.0", "1.5.0", "1.0.0"], releases.Select(release => release.TagName));
+    }
+
+    [Fact]
+    public async Task HttpError_ThrowsWithStatus()
+    {
+        var handler = StubHttpMessageHandler.RespondJson("{\"message\":\"Not Found\"}", HttpStatusCode.NotFound);
+        var source = CreateSource(CreateOptions(), CreateClient(handler));
+
+        InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => source.GetReleasesAsync());
+
+        Assert.Contains("404", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task InvalidJson_Throws()
+    {
+        var source = CreateSource(CreateOptions(), CreateClient(StubHttpMessageHandler.RespondJson("not-json")));
+
+        await Assert.ThrowsAnyAsync<Exception>(() => source.GetReleasesAsync());
+    }
+
+    [Fact]
+    public async Task Cancellation_IsPropagated()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var source = CreateSource(CreateOptions(), CreateClient(StubHttpMessageHandler.RespondJson("[]")));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.GetReleasesAsync(cts.Token));
+    }
+
+    [Theory]
+    [InlineData("", "repo")]
+    [InlineData("owner", "")]
+    public void Constructor_ThrowsWhenOwnerOrRepositoryMissing(string owner, string repository)
+    {
+        var options = new UpdateSourceOptions
+        {
+            Owner = owner,
+            Repository = repository,
+        };
+
+        Assert.Throws<ArgumentException>(() => new GitHubUpdateSource(options));
+    }
+
+    [Fact]
+    public async Task Request_AppliesUserAgentAndBearerTokenFromEnvironment()
+    {
+        Environment.SetEnvironmentVariable("GITHUB_TOKEN", "secret-token");
+        try
+        {
+            HttpRequestHeaders? capturedHeaders = null;
+            var handler = new StubHttpMessageHandler(request =>
+            {
+                capturedHeaders = request.Headers;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(BuildSingleReleaseJson("2.0.0", false, false), Encoding.UTF8, "application/json"),
+                };
+            });
+
+            using var httpClient = CreateClient(handler);
+            var source = CreateSource(CreateOptions(), httpClient);
+
+            await source.GetReleasesAsync();
+
+            ProductInfoHeaderValue productInfo = httpClient.DefaultRequestHeaders.UserAgent.Single();
+            Assert.Equal("AppUp", productInfo.Product?.Name);
+            Assert.Equal("Bearer secret-token", capturedHeaders!.Authorization!.ToString());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GITHUB_TOKEN", null);
+        }
+    }
+
+    [Fact]
+    public async Task ExplicitToken_OverridesEnvironment()
+    {
+        Environment.SetEnvironmentVariable("GITHUB_TOKEN", "wrong");
+        try
+        {
+            var options = CreateOptions();
+            options.Token = "right";
+
+            HttpRequestHeaders? capturedHeaders = null;
+            var handler = new StubHttpMessageHandler(request =>
+            {
+                capturedHeaders = request.Headers;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(BuildSingleReleaseJson("2.0.0", false, false), Encoding.UTF8, "application/json"),
+                };
+            });
+
+            using var httpClient = CreateClient(handler);
+            var source = CreateSource(options, httpClient);
+
+            await source.GetReleasesAsync();
+
+            Assert.Equal("Bearer right", capturedHeaders!.Authorization!.ToString());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GITHUB_TOKEN", null);
+        }
+    }
+
+    [Fact]
+    public async Task NoToken_NoAuthorizationHeader()
+    {
+        Environment.SetEnvironmentVariable("GITHUB_TOKEN", null);
+
+        HttpRequestHeaders? capturedHeaders = null;
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            capturedHeaders = request.Headers;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]", Encoding.UTF8, "application/json"),
+            };
+        });
+
+        using var httpClient = CreateClient(handler);
+        var source = CreateSource(CreateOptions(), httpClient);
+
+        await source.GetReleasesAsync();
+
+        Assert.Null(capturedHeaders!.Authorization);
+    }
+
+    [Fact]
+    public async Task DownloadAsset_WritesContentAndSendsAuthorization()
+    {
+        Environment.SetEnvironmentVariable("GITHUB_TOKEN", "secret-token");
+        try
+        {
+            byte[] payload = Encoding.UTF8.GetBytes("payload");
+            HttpRequestHeaders? capturedHeaders = null;
+            var handler = new StubHttpMessageHandler(request =>
+            {
+                capturedHeaders = request.Headers;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(payload),
+                };
+            });
+
+            using var httpClient = CreateClient(handler);
+            var source = CreateSource(CreateOptions(), httpClient);
+            var asset = new ReleaseAsset("app.zip", payload.Length, "https://github.test/download/app.zip", "application/zip");
+            string destination = Path.Combine(Path.GetTempPath(), $"app-{Guid.NewGuid():N}.zip");
+
+            DownloadResult result = await source.DownloadAssetAsync(asset, destination);
+
+            Assert.True(result.Succeeded);
+            Assert.Equal("Bearer secret-token", capturedHeaders!.Authorization!.ToString());
+            Assert.Equal(payload, await File.ReadAllBytesAsync(destination));
+            File.Delete(destination);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GITHUB_TOKEN", null);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadAsset_HttpError_ReturnsFailedResult()
+    {
+        var handler = StubHttpMessageHandler.RespondJson("{\"message\":\"nope\"}", HttpStatusCode.Forbidden);
+        using var httpClient = CreateClient(handler);
+        var source = CreateSource(CreateOptions(), httpClient);
+        var asset = new ReleaseAsset("app.zip", 0, "https://github.test/download/app.zip", "application/zip");
+
+        DownloadResult result = await source.DownloadAssetAsync(asset, "unused.zip");
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("403", result.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DownloadAsset_WithoutUrl_ReturnsFailedResult()
+    {
+        using var httpClient = CreateClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
+        var source = CreateSource(CreateOptions(), httpClient);
+        var asset = new ReleaseAsset("app.zip", 0, null, null);
+
+        DownloadResult result = await source.DownloadAssetAsync(asset, "unused.zip");
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("no download URL", result.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task DownloadAsset_HashMismatch_FailsAndDeletesFile()
+    {
+        byte[] payload = Encoding.UTF8.GetBytes("payload");
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(payload),
+        });
+
+        using var httpClient = CreateClient(handler);
+        var source = CreateSource(CreateOptions(), httpClient);
+        var asset = new ReleaseAsset("app.zip", payload.Length, "https://github.test/download/app.zip", "application/zip", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        string destination = Path.Combine(Path.GetTempPath(), $"app-{Guid.NewGuid():N}.zip");
+
+        DownloadResult result = await source.DownloadAssetAsync(asset, destination);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("SHA-256", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(destination));
+    }
+}

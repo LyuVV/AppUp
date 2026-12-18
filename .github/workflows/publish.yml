@@ -1,0 +1,58 @@
+name: Publish NuGet package
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          $version = ''
+          if ('${{ github.ref_type }}' -eq 'tag') {
+            $version = '${{ github.ref_name }}'.TrimStart('v')
+          }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Test
+        run: dotnet test AppUp.sln -c Release
+
+      - name: Pack
+        shell: pwsh
+        run: |
+          $arguments = @('pack', 'src/AppUp/AppUp.csproj', '-c', 'Release', '-o', 'artifacts')
+          $version = '${{ steps.version.outputs.version }}'
+          if ($version) { $arguments += "-p:Version=$version" }
+          dotnet @arguments
+
+      - name: NuGet login (OIDC -> temporary API key)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: LyuVV
+
+      - name: Publish to nuget.org
+        shell: pwsh
+        run: |
+          dotnet nuget push artifacts/*.nupkg `
+            --api-key ${{ steps.login.outputs.NUGET_API_KEY }} `
+            --source https://api.nuget.org/v3/index.json `
+            --skip-duplicate
