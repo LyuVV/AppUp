@@ -52,7 +52,9 @@ jobs:
       - name: Publish to nuget.org
         shell: pwsh
         run: |
-          dotnet nuget push artifacts/*.nupkg `
+          $package = Get-ChildItem artifacts -Filter *.nupkg | Select-Object -First 1
+          if (-not $package) { throw 'No package found in artifacts.' }
+          dotnet nuget push $package.FullName `
             --api-key ${{ steps.login.outputs.NUGET_API_KEY }} `
             --source https://api.nuget.org/v3/index.json `
             --skip-duplicate
