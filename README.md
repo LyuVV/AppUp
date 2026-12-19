@@ -1,5 +1,10 @@
 # AppUp
 
+[![CI](https://github.com/LyuVV/AppUp/actions/workflows/ci.yml/badge.svg)](https://github.com/LyuVV/AppUp/actions/workflows/ci.yml)
+[![NuGet](https://img.shields.io/nuget/v/AppUp.svg)](https://www.nuget.org/packages/AppUp/)
+
+![AppUp icon](icon.png)
+
 A .NET library for checking whether an application update is available, downloading it and installing it.
 Updates are published either as GitHub Releases or as a version manifest served over HTTP(S).
 

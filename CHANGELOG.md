@@ -1,6 +1,10 @@
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-19
+
 ### Added
+- Package icon (`icon.png`, 128x128 PNG) shown on nuget.org.
+- CI workflow (`.github/workflows/ci.yml`) and CI/NuGet badges in the README.
 - Documentation in the `docs/` folder: configuration reference, step-by-step guides for own-repository and shared-release-repository setups (including CI/CD and tokens), HTTP manifest source and troubleshooting.
 
 ### Changed
