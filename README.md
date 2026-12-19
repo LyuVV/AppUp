@@ -22,6 +22,18 @@ Updates are published either as GitHub Releases or as a version manifest served 
 dotnet add package AppUp
 ```
 
+## Documentation
+
+Step-by-step guides for configuring repositories, release feeds and CI/CD are in the
+[docs](https://github.com/LyuVV/AppUp/blob/main/docs/README.md) folder:
+
+- [Documentation index](https://github.com/LyuVV/AppUp/blob/main/docs/README.md) — choosing a scenario and how AppUp works.
+- [Configuration reference](https://github.com/LyuVV/AppUp/blob/main/docs/configuration.md) — all `Updater` options, version/asset naming rules, RID auto-detection and authentication.
+- [Releases in the application repository](https://github.com/LyuVV/AppUp/blob/main/docs/own-repository.md) — simplest setup: one repository holds source and releases.
+- [Releases in a shared release repository](https://github.com/LyuVV/AppUp/blob/main/docs/shared-release-repository.md) — separate/external release repository, tokens and publishing via `RELEASE_REPO_TOKEN`.
+- [HTTP manifest source](https://github.com/LyuVV/AppUp/blob/main/docs/manifest-source.md) — serving a `latest.json` manifest from GitHub Pages or any static host.
+- [Troubleshooting](https://github.com/LyuVV/AppUp/blob/main/docs/troubleshooting.md) — 401/403/422 errors, missing assets, install and restart issues.
+
 ## Getting started
 
 ### Registering the updater (DI)
@@ -165,7 +177,7 @@ ignored during comparison:
 A runnable sample console application lives in the separate repository
 [github.com/LyuVV/AppUp.Sample](https://github.com/LyuVV/AppUp.Sample). It demonstrates all the
 actions of the library and includes a GitHub Actions workflow that publishes releases to a shared release
-repository.
+repository. See also the [shared release repository guide](https://github.com/LyuVV/AppUp/blob/main/docs/shared-release-repository.md).
 
 ## Build and test
 

@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Added
+- Documentation in the `docs/` folder: configuration reference, step-by-step guides for own-repository and shared-release-repository setups (including CI/CD and tokens), HTTP manifest source and troubleshooting.
+
 ### Changed
 - Renamed the library and NuGet package to `AppUp`: namespace `AppUp`, package id `AppUp`, DI registration `AddAppUp`.
 - Repository moved to https://github.com/LyuVV/AppUp.
