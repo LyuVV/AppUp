@@ -32,8 +32,22 @@ public sealed record UpdateCheckResult(
 /// <param name="Error">An error message on failure.</param>
 public sealed record DownloadResult(bool Succeeded, string? FilePath, string? Error)
 {
+    /// <summary>
+    /// The downloaded release, the selected asset and the local file path on success; <see langword="null"/>
+    /// on failure or when the result was created manually. Pass it to <see cref="IUpdater.InstallAsync"/>
+    /// to install the downloaded update.
+    /// </summary>
+    public DownloadedUpdate? Update { get; init; }
+
     /// <summary>Creates a successful download result.</summary>
     public static DownloadResult Success(string filePath) => new(true, filePath, null);
+
+    /// <summary>Creates a successful download result carrying the downloaded update context.</summary>
+    public static DownloadResult Success(DownloadedUpdate update)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        return new(true, update.FilePath, null) { Update = update };
+    }
 
     /// <summary>Creates a failed download result carrying an error message.</summary>
     public static DownloadResult Failed(string error) => new(false, null, error);

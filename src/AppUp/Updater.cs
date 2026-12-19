@@ -175,13 +175,11 @@ public sealed class Updater : IUpdater
                 return UpdateCheckResult.Failed(download.Error ?? "Download failed.");
             }
 
-            ReleaseAsset? asset = AssetSelector.SelectAsset(latest, _assetPrefix, ResolveRid());
-            if (asset is null)
+            if (download.Update is not { } update)
             {
-                return UpdateCheckResult.Failed($"No asset matches prefix '{_assetPrefix}' and RID '{ResolveRid()}'.");
+                return UpdateCheckResult.Failed("Download did not return update details.");
             }
 
-            var update = new DownloadedUpdate(latest, asset, download.FilePath!);
             InstallResult install = await InstallAsync(update, null, progress, cancellationToken).ConfigureAwait(false);
             if (!install.Succeeded)
             {
@@ -322,7 +320,16 @@ public sealed class Updater : IUpdater
         }
 
         _logger.LogInformation("Downloading {Asset} ({Size} bytes).", asset.Name, asset.Size);
-        return await _source.DownloadAssetAsync(asset, destination, progress, cancellationToken).ConfigureAwait(false);
+        DownloadResult result = await _source
+            .DownloadAssetAsync(asset, destination, progress, cancellationToken)
+            .ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            return result;
+        }
+
+        string filePath = string.IsNullOrWhiteSpace(result.FilePath) ? destination : result.FilePath;
+        return result with { Update = new DownloadedUpdate(release, asset, filePath) };
     }
 }
 

@@ -110,7 +110,16 @@ if (!download.Succeeded)
 }
 
 Console.WriteLine($"Downloaded to {download.FilePath}");
+
+// On success download.Update carries the selected ReleaseInfo, ReleaseAsset and FilePath.
+DownloadedUpdate update = download.Update!;
+InstallResult install = await updater.InstallAsync(update, restart: false);
 ```
+
+`DownloadLatestAsync` and `DownloadAsync(version)` populate `DownloadResult.Update` on success with
+the release and the asset that were actually downloaded, so `InstallAsync(update, restart)` can be
+called in a separate step without repeating the selection logic. The result also has a
+`DownloadResult.Success(DownloadedUpdate)` factory for custom sources.
 
 To download, install and optionally restart the application in one call, use `UpdateAsync()`.
 For finer control the pipeline is exposed separately: `DownloadLatestAsync`, `DownloadAsync(version)`

@@ -125,6 +125,8 @@ Note that the **process** architecture is used, not the OS architecture: a 32-bi
 - `DownloadLatestAsync(destinationFilePath, progress, cancellationToken)` downloads the newest
   release regardless of `CurrentVersion`; `DownloadAsync(version, ...)` downloads a specific
   tag/version.
+- On success both methods populate `DownloadResult.Update` with the `DownloadedUpdate` that was
+  downloaded (`Release`, `Asset` and `FilePath`), ready to pass to `InstallAsync(update, restart)`.
 - If `destinationFilePath` is `null`, the file is saved as
   `%TEMP%\<asset name>`.
 - SHA-256 verification is performed when the source provides a hash. GitHub Releases assets do not
@@ -135,8 +137,10 @@ Note that the **process** architecture is used, not the OS architecture: a 32-bi
   - The installer waits until no process with the name of the main executable exists, then copies
     the staged files over `ApplicationDirectory`. Existing files are overwritten; files that are not
     present in the archive are not deleted.
-  - With restart enabled, a detached `cmd` helper waits for the process to exit and starts the main
-    executable again.
+  - With restart enabled, a detached helper started through `cmd.exe` (`ComSpec`, `/d /c`) waits for
+    the process to exit and starts the main executable again. The application executable does not
+    need to understand `/c` arguments, and `%` characters in paths/executable names are escaped in
+    the helper script.
   - `InstallAsync` must be called from a process **other than** the application being updated. If
     the application calls it on itself, it waits for its own process to exit and never completes.
     Use a separate updater helper or schedule a detached helper script as the sample does.

@@ -250,6 +250,90 @@ public sealed class UpdaterTests
     }
 
     [Fact]
+    public async Task DownloadLatest_ReturnsDownloadedUpdateContext()
+    {
+        var source = new FakeUpdateSource
+        {
+            Releases =
+            {
+                CreateRelease(
+                    "app-2.0.0",
+                    ("app-2.0.0-linux-x64.zip", "linux"),
+                    ("app-2.0.0-win-x64.zip", "win-x64")),
+            },
+        };
+        var updater = CreateUpdater(source);
+        string destination = Path.Combine(Path.GetTempPath(), $"latest-update-{Guid.NewGuid():N}.zip");
+
+        try
+        {
+            DownloadResult result = await updater.DownloadLatestAsync(destination);
+
+            Assert.True(result.Succeeded);
+            DownloadedUpdate? update = result.Update;
+            Assert.NotNull(update);
+            Assert.Equal("app-2.0.0", update!.Release.TagName);
+            Assert.Equal("app-2.0.0-win-x64.zip", update.Asset.Name);
+            Assert.Equal(destination, update.FilePath);
+            Assert.Equal(destination, result.FilePath);
+        }
+        finally
+        {
+            File.Delete(destination);
+        }
+    }
+
+    [Fact]
+    public async Task Download_ReturnsDownloadedUpdateForRequestedVersion()
+    {
+        var source = new FakeUpdateSource
+        {
+            Releases =
+            {
+                CreateRelease("app-3.0.0", ("app-3.0.0-win-x64.zip", "new")),
+                CreateRelease(
+                    "app-2.0.0",
+                    ("app-2.0.0-linux-x64.zip", "linux"),
+                    ("app-2.0.0-win-x64.zip", "win-x64")),
+            },
+        };
+        var updater = CreateUpdater(source);
+        string destination = Path.Combine(Path.GetTempPath(), $"versioned-update-{Guid.NewGuid():N}.zip");
+
+        try
+        {
+            DownloadResult result = await updater.DownloadAsync("2.0.0", destination);
+
+            Assert.True(result.Succeeded);
+            DownloadedUpdate? update = result.Update;
+            Assert.NotNull(update);
+            Assert.Equal("app-2.0.0", update!.Release.TagName);
+            Assert.Equal("app-2.0.0-win-x64.zip", update.Asset.Name);
+            Assert.Equal(destination, update.FilePath);
+            Assert.Equal(["app-2.0.0-win-x64.zip"], source.DownloadedAssetNames);
+        }
+        finally
+        {
+            File.Delete(destination);
+        }
+    }
+
+    [Fact]
+    public void DownloadResult_SuccessWithUpdate_CarriesUpdateContext()
+    {
+        ReleaseInfo release = CreateRelease("app-2.0.0", ("app-2.0.0-win-x64.zip", "win-x64"));
+        var update = new DownloadedUpdate(release, release.Assets[0], "C:\\temp\\app.zip");
+
+        DownloadResult result = DownloadResult.Success(update);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal("C:\\temp\\app.zip", result.FilePath);
+        Assert.Null(result.Error);
+        Assert.Same(update, result.Update);
+        Assert.Throws<ArgumentNullException>(() => DownloadResult.Success((DownloadedUpdate)null!));
+    }
+
+    [Fact]
     public async Task DownloadLatest_NoMatchingAsset_ReturnsFailed()
     {
         var source = new FakeUpdateSource { Releases = { CreateRelease("app-2.0.0", ("other.zip", "x")) } };
@@ -258,6 +342,7 @@ public sealed class UpdaterTests
         DownloadResult result = await updater.DownloadLatestAsync();
 
         Assert.False(result.Succeeded);
+        Assert.Null(result.Update);
         Assert.Contains("asset", result.Error, StringComparison.OrdinalIgnoreCase);
     }
 

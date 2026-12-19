@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Added
+- `DownloadResult.Update` carries the `DownloadedUpdate` (release, selected asset and file path) produced by `DownloadLatestAsync` and `DownloadAsync`, plus a `DownloadResult.Success(DownloadedUpdate)` factory.
+
+### Fixed
+- `WindowsUpdateInstaller` launches the restart helper through `cmd.exe` (`ComSpec`) with `/d /c` instead of passing `/c start ...` to the application executable, so restarts after installation actually run the helper script.
+- Restart helper scripts escape `%` in application directory and executable names.
+- `UpdateAsync` installs the update returned in `DownloadResult.Update` instead of resolving the asset a second time.
+
 ## [2.0.1] - 2026-12-19
 
 ### Added

@@ -153,25 +153,46 @@ public sealed class WindowsUpdateInstaller : IUpdateInstaller
     private void LaunchRestartHelper()
     {
         string helperPath = CreateRestartHelper();
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = Environment.ProcessPath ?? "cmd.exe",
-            Arguments = $"/c start \"\" /min \"{helperPath}\"",
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WindowStyle = ProcessWindowStyle.Hidden,
-        });
+        Process.Start(CreateRestartHelperStartInfo(helperPath));
     }
 
     private string CreateRestartHelper()
     {
         string helperPath = Path.Combine(_tempDirectory, $"AppUp.Restart.{Guid.NewGuid():N}.cmd");
-        string executableName = Path.GetFileName(_mainExecutablePath);
+        string script = BuildRestartScript(Path.GetFileName(_mainExecutablePath), _applicationDirectory);
+        File.WriteAllText(helperPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        return helperPath;
+    }
+
+    internal static ProcessStartInfo CreateRestartHelperStartInfo(string helperPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(helperPath);
+
+        string configured = (Environment.GetEnvironmentVariable("ComSpec") ?? string.Empty).Trim().Trim('"');
+        string commandProcessor = configured.Length > 0 ? configured : "cmd.exe";
+
+        return new ProcessStartInfo
+        {
+            FileName = commandProcessor,
+            Arguments = $"/d /c start \"\" /min \"{helperPath}\"",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden,
+        };
+    }
+
+    internal static string BuildRestartScript(string executableName, string applicationDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(executableName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(applicationDirectory);
+
+        string executable = EscapeBatchValue(executableName);
+        string directory = EscapeBatchValue(applicationDirectory);
 
         var script = new StringBuilder();
         script.AppendLine("@echo off");
-        script.AppendLine($"set \"EXE={executableName}\"");
-        script.AppendLine($"set \"DIR={_applicationDirectory}\"");
+        script.AppendLine($"set \"EXE={executable}\"");
+        script.AppendLine($"set \"DIR={directory}\"");
         script.AppendLine(":WAIT");
         script.AppendLine("tasklist /FI \"IMAGENAME eq %EXE%\" | find /I \"%EXE%\" >nul");
         script.AppendLine("if not errorlevel 1 goto WAIT");
@@ -179,10 +200,11 @@ public sealed class WindowsUpdateInstaller : IUpdateInstaller
         script.AppendLine("start \"\" \"%EXE%\"");
         script.AppendLine("popd");
         script.AppendLine("del \"%~f0\" >nul 2>&1");
-
-        File.WriteAllText(helperPath, script.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        return helperPath;
+        return script.ToString();
     }
+
+    private static string EscapeBatchValue(string value) =>
+        value.Replace("%", "%%", StringComparison.Ordinal);
 
     private static void TryDeleteDirectory(string path)
     {
