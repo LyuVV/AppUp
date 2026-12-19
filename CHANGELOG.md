@@ -1,4 +1,4 @@
-## [Unreleased]
+## [2.0.2] - 2026-12-19
 
 ### Added
 - `DownloadResult.Update` carries the `DownloadedUpdate` (release, selected asset and file path) produced by `DownloadLatestAsync` and `DownloadAsync`, plus a `DownloadResult.Success(DownloadedUpdate)` factory.
