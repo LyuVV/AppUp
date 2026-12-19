@@ -38,7 +38,7 @@ Supporting pages:
 Because a running executable cannot safely replace its own files, installation must happen in a
 process other than the application being updated: either a dedicated updater process, or a detached
 helper script scheduled by the application (the sample uses the second approach — see
-`ScheduleApply` in [AppUp.Sample/Program.cs](https://github.com/LyuVV/AppUp.Sample/blob/main/Program.cs)).
+`ScheduleApply` in [AppUp.Sample/Program.cs](https://github.com/LyuVV/AppUp.Sample/blob/main/src/AppUp.Sample/Program.cs)).
 
 ## Requirements
 
