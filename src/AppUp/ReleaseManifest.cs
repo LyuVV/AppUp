@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace AppUp;
 
 /// <summary>
-/// Describes a version manifest served by a <see cref="UpdateSourceKind.Manifest"/> source.
+/// Describes a version manifest served by a <see cref="ManifestUpdateSource"/> source.
 /// </summary>
 public sealed record ReleaseManifest
 {

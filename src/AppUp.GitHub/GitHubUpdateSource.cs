@@ -1,17 +1,18 @@
-using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace AppUp;
+namespace AppUp.GitHub;
 
 /// <summary>
-/// A <see cref="UpdateSourceKind.GitHub"/> source that lists releases from GitHub Releases
+/// An update source that lists releases from GitHub Releases
 /// and downloads their assets.
 /// </summary>
 public sealed class GitHubUpdateSource : IUpdateSource
 {
+    internal const string HttpClientName = "AppUp.GitHub";
+
     private const string DefaultApiBaseAddress = "https://api.github.com";
     private const string UserAgentName = "AppUp";
     private const string UserAgentVersion = "1.0";
@@ -23,7 +24,7 @@ public sealed class GitHubUpdateSource : IUpdateSource
     };
 
     private readonly ILogger _logger;
-    private readonly UpdateSourceOptions _options;
+    private readonly GitHubUpdateOptions _options;
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
     private readonly Uri _releasesUrl;
@@ -31,11 +32,11 @@ public sealed class GitHubUpdateSource : IUpdateSource
     /// <summary>
     /// Creates a new GitHub source.
     /// </summary>
-    /// <param name="options">The source options. Must contain a repository owner and name.</param>
+    /// <param name="options">The GitHub source options. Must contain a repository owner and name.</param>
     /// <param name="httpClient">Optional pre-configured HTTP client.</param>
     /// <param name="logger">Optional logger.</param>
     public GitHubUpdateSource(
-        UpdateSourceOptions options,
+        GitHubUpdateOptions options,
         HttpClient? httpClient = null,
         ILogger<GitHubUpdateSource>? logger = null)
     {
@@ -47,7 +48,7 @@ public sealed class GitHubUpdateSource : IUpdateSource
 
         _logger = logger ?? NullLogger<GitHubUpdateSource>.Instance;
         _ownsHttpClient = httpClient is null;
-        _httpClient = httpClient ?? CreateDefaultClient(options);
+        _httpClient = httpClient ?? HttpDownloader.CreateDefaultClient(Math.Max(1, options.TimeoutSeconds));
         ApplyDefaultHeaders();
         _releasesUrl = BuildReleasesUrl(options);
     }
@@ -73,7 +74,7 @@ public sealed class GitHubUpdateSource : IUpdateSource
                 $"GitHub Releases request failed with status {(int)response.StatusCode} ({response.ReasonPhrase ?? "unknown"}). {body}");
         }
 
-        await using System.IO.Stream stream = await response
+        await using Stream stream = await response
             .Content
             .ReadAsStreamAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -99,6 +100,8 @@ public sealed class GitHubUpdateSource : IUpdateSource
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(asset);
+
         if (string.IsNullOrWhiteSpace(asset.DownloadUrl))
         {
             return DownloadResult.Failed($"Asset '{asset.Name}' has no download URL.");
@@ -115,18 +118,8 @@ public sealed class GitHubUpdateSource : IUpdateSource
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             }
 
-            using HttpResponseMessage response = await _httpClient
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                string body = await HttpDownloader.ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
-                return DownloadResult.Failed(
-                    $"Download failed with status {(int)response.StatusCode} ({response.ReasonPhrase ?? "unknown"}). {body}");
-            }
-
-            return await HttpDownloader.SaveAsync(response, asset.Sha256, destinationPath, progress, cancellationToken)
+            return await HttpDownloader
+                .DownloadAsync(_httpClient, request, asset.Sha256, destinationPath, progress, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -176,21 +169,7 @@ public sealed class GitHubUpdateSource : IUpdateSource
         }
     }
 
-    private static HttpClient CreateDefaultClient(UpdateSourceOptions options)
-    {
-        var handler = new SocketsHttpHandler
-        {
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-            AutomaticDecompression = DecompressionMethods.All,
-        };
-
-        return new HttpClient(handler)
-        {
-            Timeout = TimeSpan.FromSeconds(Math.Max(1, options.TimeoutSeconds)),
-        };
-    }
-
-    private static Uri BuildReleasesUrl(UpdateSourceOptions options)
+    private static Uri BuildReleasesUrl(GitHubUpdateOptions options)
     {
         string baseAddress = options.ApiBaseAddress is { } custom
             ? custom.ToString().TrimEnd('/')

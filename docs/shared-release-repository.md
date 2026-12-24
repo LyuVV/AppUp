@@ -86,11 +86,15 @@ Notes:
 
 ## Step 4 — Configure the application
 
-Install the package and configure `appsettings.json`:
+Install the packages and configure `appsettings.json`:
 
 ```
 dotnet add package AppUp
+dotnet add package AppUp.GitHub
 ```
+
+Register both in the service collection (`services.AddAppUp(configuration);` and
+`services.AddAppUpGitHub(configuration);`).
 
 ```json
 {
@@ -306,7 +310,8 @@ If the release repository is private, the running application must authenticate:
 
 1. Create a fine-grained token with **Contents: Read-only** access to the release repository.
 2. Provide it through the environment variable named in
-   `Source.TokenEnvironmentVariable` (for example `APPUP_GITHUB_TOKEN`):
+   `GitHubUpdateOptions.TokenEnvironmentVariable` / `Updater:Source:TokenEnvironmentVariable`
+   (for example `APPUP_GITHUB_TOKEN`):
 
    ```powershell
    $env:APPUP_GITHUB_TOKEN = "github_pat_..."

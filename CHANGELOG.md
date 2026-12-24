@@ -1,3 +1,29 @@
+## [3.0.0] - 2026-12-25
+
+### Added
+- Provider extension point `IUpdateSourceProvider`; `AddAppUp` resolves the source matching `Updater:Source:Kind` from registered providers.
+- `AppUp.GitHub` package with `GitHubUpdateSource`, `GitHubUpdateOptions` and `AddAppUpGitHub(...)`.
+- `AppUp.GitLab` package with `GitLabUpdateSource`, `GitLabUpdateOptions` and `AddAppUpGitLab(...)`.
+- `AppUp.Bitbucket` package with `BitbucketUpdateSource`, `BitbucketUpdateOptions` and `AddAppUpBitbucket(...)` (Bitbucket Cloud tags and downloads).
+- `AppUp.GitVerse` package with `GitVerseUpdateSource`, `GitVerseUpdateOptions` and `AddAppUpGitVerse(...)`.
+- `AppUp.Gitee` package with `GiteeUpdateSource`, `GiteeUpdateOptions` and `AddAppUpGitee(...)`.
+- Public `HttpDownloader` helper for custom providers.
+- Shared package metadata in `src/Directory.Build.props`; the publish workflow packs and pushes all packages.
+
+### Changed
+- `UpdateSourceOptions` now contains only generic source settings (`Kind`, `TimeoutSeconds`, `ManifestUrl`); provider-specific settings (`Owner`, `Repository`, `Project`, `Workspace`, `Token`, `TokenEnvironmentVariable`, `ApiBaseAddress`, ...) live in each provider's options class and bind from `Updater:Source`.
+- `ManifestUpdateSourceProvider` registers the built-in `Manifest` source.
+
+### Removed
+- GitHub source classes (`GitHubUpdateSource`, `GitHubReleaseDto`) moved from `AppUp` to `AppUp.GitHub`.
+- `UpdateSourceKind` enum; configure `Kind` with a string such as `"GitHub"`, `"GitLab"`, `"Bitbucket"`, `"GitVerse"`, `"Gitee"` or `"Manifest"`.
+
+### Migration
+- Add the provider package, for example `dotnet add package AppUp.GitHub`.
+- Register it after `AddAppUp`: `services.AddAppUpGitHub(configuration)`.
+- Construct `GitHubUpdateSource` with `new GitHubUpdateOptions { ... }`.
+- See `docs/providers.md` for all provider options and limitations.
+
 ## [2.1.0] - 2026-12-25
 
 ### Added

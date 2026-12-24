@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace AppUp;
+namespace AppUp.GitHub;
 
 internal sealed class GitHubReleaseDto
 {

@@ -33,13 +33,15 @@ The application at runtime reads its own repository releases (`Owner: "myorg"`, 
 
 ## Step 2 — Register AppUp and configure `appsettings.json`
 
-Install the package:
+Install the core package and the GitHub provider package:
 
 ```
 dotnet add package AppUp
+dotnet add package AppUp.GitHub
 ```
 
-Add the configuration:
+Register both in the service collection (`services.AddAppUp(configuration);` and
+`services.AddAppUpGitHub(configuration);`), then add the configuration:
 
 ```json
 {
@@ -221,7 +223,8 @@ a token to read releases and download assets:
 3. Repository permissions: **Contents: Read-only** (Metadata is added automatically).
 4. Set an expiration date and plan to rotate the token.
 5. Set it on user machines as an environment variable named `APPUP_GITHUB_TOKEN` (matching
-   `Source.TokenEnvironmentVariable`). For example in PowerShell:
+   `GitHubUpdateOptions.TokenEnvironmentVariable` / `Updater:Source:TokenEnvironmentVariable`).
+   For example in PowerShell:
 
    ```powershell
    $env:APPUP_GITHUB_TOKEN = "github_pat_..."

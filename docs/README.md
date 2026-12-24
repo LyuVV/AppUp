@@ -1,8 +1,9 @@
 # AppUp documentation
 
 AppUp is a .NET library that checks for a newer version of an application, downloads the matching
-archive and installs it. Versions are read from **GitHub Releases** or from an **HTTP version
-manifest**.
+archive and installs it. Versions are read from **GitHub Releases** (separate `AppUp.GitHub`
+package), **GitLab**, **Bitbucket Cloud**, **GitVerse**, **Gitee** (each in its own provider
+package) or from an **HTTP version manifest** built into the core `AppUp` package.
 
 This folder contains step-by-step guides for configuring application repositories, release
 repositories and CI/CD.
@@ -19,6 +20,7 @@ Supporting pages:
 
 - [Configuration reference](configuration.md) — `appsettings.json` options, version and asset
   naming, RID detection, authentication.
+- [Update providers](providers.md) — provider packages, options, endpoints, tokens and limitations.
 - [Troubleshooting](troubleshooting.md) — `401`/`403`/`422` errors, missing assets, installation and
   restart issues.
 
@@ -45,7 +47,8 @@ helper script scheduled by the application (the sample uses the second approach 
 - .NET 8.0 or later to use the library; the sample targets .NET 10.0.
 - Windows for the built-in installer and RID auto-detection (`win-x64`, `win-x86`, `win-arm64`,
   `win-arm`). On other platforms `Rid` resolves to an empty string.
-- A GitHub repository with Releases (for the GitHub source) or any HTTPS host for a manifest.
+- A GitHub repository with Releases (with `AppUp.GitHub`), another supported release host, or any
+  HTTPS host for a manifest.
 
 ## Quick start
 
@@ -53,6 +56,7 @@ helper script scheduled by the application (the sample uses the second approach 
 
    ```
    dotnet add package AppUp
+   dotnet add package AppUp.GitHub
    ```
 
 2. Configure the `Updater` section in `appsettings.json` (full reference:
@@ -77,7 +81,11 @@ helper script scheduled by the application (the sample uses the second approach 
 3. Register the library and check for updates:
 
    ```csharp
+   using AppUp;
+   using AppUp.GitHub;
+
    services.AddAppUp(configuration);
+   services.AddAppUpGitHub(configuration);
    // ...
    IUpdater updater = provider.GetRequiredService<IUpdater>();
    UpdateCheckResult result = await updater.CheckForUpdatesAsync();
@@ -89,4 +97,5 @@ helper script scheduled by the application (the sample uses the second approach 
 
 - [AppUp repository](https://github.com/LyuVV/AppUp)
 - [AppUp on NuGet](https://www.nuget.org/packages/AppUp)
+- [Provider packages](providers.md)
 - [AppUp.Sample](https://github.com/LyuVV/AppUp.Sample) — complete working sample with CI/CD

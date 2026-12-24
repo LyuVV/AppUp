@@ -1,4 +1,4 @@
-name: Publish NuGet package
+name: Publish NuGet packages
 
 on:
   workflow_dispatch:
@@ -38,10 +38,21 @@ jobs:
       - name: Pack
         shell: pwsh
         run: |
-          $arguments = @('pack', 'src/AppUp/AppUp.csproj', '-c', 'Release', '-o', 'artifacts')
+          $projects = @(
+            'src/AppUp/AppUp.csproj',
+            'src/AppUp.GitHub/AppUp.GitHub.csproj',
+            'src/AppUp.GitLab/AppUp.GitLab.csproj',
+            'src/AppUp.Bitbucket/AppUp.Bitbucket.csproj',
+            'src/AppUp.GitVerse/AppUp.GitVerse.csproj',
+            'src/AppUp.Gitee/AppUp.Gitee.csproj'
+          )
           $version = '${{ steps.version.outputs.version }}'
-          if ($version) { $arguments += "-p:Version=$version" }
-          dotnet @arguments
+          foreach ($project in $projects) {
+            $arguments = @('pack', $project, '-c', 'Release', '-o', 'artifacts')
+            if ($version) { $arguments += "-p:Version=$version" }
+            dotnet @arguments
+            if ($LASTEXITCODE -ne 0) { throw "Pack failed for $project." }
+          }
 
       - name: NuGet login (OIDC -> temporary API key)
         uses: NuGet/login@v1
@@ -52,9 +63,12 @@ jobs:
       - name: Publish to nuget.org
         shell: pwsh
         run: |
-          $package = Get-ChildItem artifacts -Filter *.nupkg | Select-Object -First 1
-          if (-not $package) { throw 'No package found in artifacts.' }
-          dotnet nuget push $package.FullName `
-            --api-key ${{ steps.login.outputs.NUGET_API_KEY }} `
-            --source https://api.nuget.org/v3/index.json `
-            --skip-duplicate
+          $packages = Get-ChildItem artifacts -Filter *.nupkg
+          if (-not $packages) { throw 'No packages found in artifacts.' }
+          foreach ($package in $packages) {
+            dotnet nuget push $package.FullName `
+              --api-key ${{ steps.login.outputs.NUGET_API_KEY }} `
+              --source https://api.nuget.org/v3/index.json `
+              --skip-duplicate
+            if ($LASTEXITCODE -ne 0) { throw "Publish failed for $($package.Name)." }
+          }

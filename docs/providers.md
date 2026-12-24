@@ -1,0 +1,259 @@
+# Update providers
+
+AppUp core contains the updater pipeline, the built-in HTTP manifest source and the
+`IUpdateSourceProvider` extension point. Each hosting service is shipped as a separate package:
+
+| Package | `Source:Kind` | Release source |
+|---|---|---|
+| `AppUp` | `Manifest` | JSON manifest over HTTP(S) |
+| `AppUp.GitHub` | `GitHub` | GitHub Releases |
+| `AppUp.GitLab` | `GitLab` | GitLab Releases |
+| `AppUp.Bitbucket` | `Bitbucket` | Bitbucket Cloud tags and downloads |
+| `AppUp.GitVerse` | `GitVerse` | GitVerse Releases |
+| `AppUp.Gitee` | `Gitee` | Gitee Releases |
+
+Install the core package and only the provider packages your application needs:
+
+```
+dotnet add package AppUp
+dotnet add package AppUp.GitHub
+```
+
+Register the updater and one or more providers. Provider options are bound from the same
+`Updater:Source` section as the core options:
+
+```csharp
+using AppUp;
+using AppUp.GitHub;
+
+services.AddAppUp(configuration);
+services.AddAppUpGitHub(configuration);
+```
+
+All providers are selected by `Updater:Source:Kind`, compared case-insensitively. Only a provider
+whose package is registered can be selected; resolving `IUpdateSource` for an unknown or
+unregistered kind throws an `InvalidOperationException` listing the registered kinds.
+
+Common source keys:
+
+| Key | Default | Description |
+|---|---|---|
+| `Kind` | `Manifest` | Provider kind, e.g. `GitHub`, `GitLab`, `Bitbucket`, `GitVerse`, `Gitee` or `Manifest`. |
+| `TimeoutSeconds` | `30` | HTTP timeout in seconds for source requests and asset downloads. |
+| `ManifestUrl` | `null` | Absolute manifest URL. Required when `Kind` is `Manifest`. |
+
+Provider packages bind their own option class from `Updater:Source` (for example
+`GitHubUpdateOptions`). The same keys can be configured in code with
+`services.AddAppUpGitHub(o => { ... })`.
+
+## GitHub Releases (`AppUp.GitHub`)
+
+```json
+{
+  "Source": {
+    "Kind": "GitHub",
+    "Owner": "octocat",
+    "Repository": "MyApp",
+    "TokenEnvironmentVariable": "APPUP_GITHUB_TOKEN",
+    "TimeoutSeconds": 30
+  }
+}
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `Owner` | — | Repository owner (user or organization). Required. |
+| `Repository` | — | Repository name. Required. |
+| `Token` | `null` | GitHub token. Prefer `TokenEnvironmentVariable`. |
+| `TokenEnvironmentVariable` | `GITHUB_TOKEN` | Environment variable read when `Token` is empty. Use an application-specific variable such as `APPUP_GITHUB_TOKEN` to avoid unrelated shell tokens. |
+| `TimeoutSeconds` | `30` | HTTP timeout in seconds. |
+| `ApiBaseAddress` | `https://api.github.com` | Alternative API base address (GitHub Enterprise or tests). |
+
+Behavior:
+
+- Requests `GET {ApiBaseAddress}/repos/{Owner}/{Repository}/releases?per_page=20`; only the first
+  20 releases returned by the API are visible (no pagination).
+- Draft releases are skipped; pre-release releases are skipped when `IncludePrereleases` is
+  `false`.
+- Requests use `Authorization: Bearer <token>` when a token is available, including private
+  repository asset downloads.
+
+## GitLab Releases (`AppUp.GitLab`)
+
+```json
+{
+  "Source": {
+    "Kind": "GitLab",
+    "Project": "group/project",
+    "TokenEnvironmentVariable": "APPUP_GITLAB_TOKEN",
+    "TimeoutSeconds": 30
+  }
+}
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `Project` | — | Project path with namespace (`group/project`) or numeric project ID. Required. |
+| `Token` | `null` | GitLab access token. Prefer `TokenEnvironmentVariable`. |
+| `TokenEnvironmentVariable` | `GITLAB_TOKEN` | Environment variable read when `Token` is empty. |
+| `TimeoutSeconds` | `30` | HTTP timeout in seconds. |
+| `ApiBaseAddress` | `https://gitlab.com/api/v4` | GitLab API base address (self-managed GitLab or tests). |
+
+Behavior:
+
+- Requests `GET {ApiBaseAddress}/projects/{url-encoded Project}/releases?per_page=20`; only the
+  first 20 releases are visible.
+- Sends the token as the `PRIVATE-TOKEN` header when available.
+- Upcoming releases are skipped. Pre-release status is inferred from the SemVer tag (`HasPreRelease`).
+- Release assets come from `assets.links[]`; `direct_asset_url` is preferred over `url` when
+  present. Automatic source archives in `assets.sources[]` are not exposed as assets.
+- The token is sent with asset downloads only when the asset URL host matches the configured API
+  host; external CDN links receive no token.
+
+## Bitbucket Cloud (`AppUp.Bitbucket`)
+
+```json
+{
+  "Source": {
+    "Kind": "Bitbucket",
+    "Workspace": "my-workspace",
+    "Repository": "my-repo",
+    "TokenEnvironmentVariable": "APPUP_BITBUCKET_TOKEN",
+    "TimeoutSeconds": 30
+  }
+}
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `Workspace` | — | Bitbucket Cloud workspace ID or slug. Required. |
+| `Repository` | — | Repository slug. Required. |
+| `Token` | `null` | Access token or app password. Prefer `TokenEnvironmentVariable`. |
+| `Username` | `null` | Optional username/Atlassian account email. When set, authentication uses `Basic` (`Username:Token`); otherwise `Bearer`. |
+| `TokenEnvironmentVariable` | `BITBUCKET_TOKEN` | Environment variable read when `Token` is empty. |
+| `TimeoutSeconds` | `30` | HTTP timeout in seconds. |
+| `ApiBaseAddress` | `https://api.bitbucket.org/2.0` | Bitbucket API base address (tests). |
+
+Behavior and limitations:
+
+- **Bitbucket Cloud only.** Bitbucket Server/Data Center is not supported.
+- Bitbucket Cloud has no Releases API. Repository **tags** are exposed as AppUp releases
+  (`GET .../refs/tags?pagelen=20`) and repository **Downloads** are exposed as assets
+  (`GET .../downloads?pagelen=100`). Only the first page of each endpoint is read.
+- Downloads do not carry version metadata, so every tag receives the same current download list.
+  Prefer using a separate repository or stable filenames when using `DownloadAsync(version)` with an
+  older tag; update checks always target the latest tag.
+- Pre-release status is inferred from the SemVer tag.
+- The token is sent with asset downloads only when the asset URL host matches the configured API
+  host.
+
+## GitVerse Releases (`AppUp.GitVerse`)
+
+```json
+{
+  "Source": {
+    "Kind": "GitVerse",
+    "Owner": "my-org",
+    "Repository": "MyApp",
+    "TokenEnvironmentVariable": "APPUP_GITVERSE_TOKEN",
+    "TimeoutSeconds": 30
+  }
+}
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `Owner` | — | GitVerse user or organization. Required. |
+| `Repository` | — | Repository name. Required. |
+| `Token` | `null` | GitVerse token. Prefer `TokenEnvironmentVariable`. |
+| `TokenEnvironmentVariable` | `GITVERSE_TOKEN` | Environment variable read when `Token` is empty. |
+| `TimeoutSeconds` | `30` | HTTP timeout in seconds. |
+| `ApiBaseAddress` | `https://api.gitverse.ru` | GitVerse API base address (tests). |
+
+Behavior:
+
+- Requests `GET {ApiBaseAddress}/repos/{Owner}/{Repository}/releases?per_page=20`.
+- Sends `Authorization: Bearer <token>` and
+  `Accept: application/vnd.gitverse.object+json;version=1`. The GitVerse API requires a token
+  even to read public data.
+- Draft releases are skipped; pre-release releases are skipped when `IncludePrereleases` is `false`.
+- Assets prefer `browser_download_url` and fall back to `url`; asset downloads carry the bearer
+  token.
+
+## Gitee Releases (`AppUp.Gitee`)
+
+```json
+{
+  "Source": {
+    "Kind": "Gitee",
+    "Owner": "my-org",
+    "Repository": "MyApp",
+    "TokenEnvironmentVariable": "APPUP_GITEE_TOKEN",
+    "TimeoutSeconds": 30
+  }
+}
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `Owner` | — | Gitee user or organization. Required. |
+| `Repository` | — | Repository name. Required. |
+| `Token` | `null` | Gitee access token. Prefer `TokenEnvironmentVariable`. |
+| `TokenEnvironmentVariable` | `GITEE_TOKEN` | Environment variable read when `Token` is empty. |
+| `TimeoutSeconds` | `30` | HTTP timeout in seconds. |
+| `ApiBaseAddress` | `https://gitee.com/api/v5` | Gitee API base address (tests). |
+
+Behavior:
+
+- Requests `GET {ApiBaseAddress}/repos/{Owner}/{Repository}/releases?per_page=20&direction=desc`;
+  only the first 20 releases are visible.
+- Sends the token as `Authorization: token <token>` when available.
+- Draft releases are skipped; pre-release releases are skipped when `IncludePrereleases` is `false`.
+- Assets come from `assets[]` and download from `browser_download_url`. The token is sent to
+  downloads only when the asset URL host matches the configured API host.
+
+## HTTP manifest (`AppUp`, built in)
+
+`Manifest` is registered by `AddAppUp` and requires no extra package. Set `Source:Kind` to
+`Manifest` and provide `Source:ManifestUrl`. See [manifest-source.md](manifest-source.md) for the
+manifest format and hosting examples.
+
+The manifest source performs plain unauthenticated GET requests; only use it for publicly reachable
+URLs.
+
+## Custom providers
+
+Implement `IUpdateSourceProvider` and register it in the service collection:
+
+```csharp
+public sealed class MySourceProvider : IUpdateSourceProvider
+{
+    public string Kind => "MySource";
+
+    public IUpdateSource Create(IServiceProvider services)
+    {
+        MySourceOptions options = services.GetRequiredService<IOptions<MySourceOptions>>().Value;
+        return new MyUpdateSource(options);
+    }
+}
+
+services.Configure<MySourceOptions>(configuration.GetSection("Updater:Source"));
+services.AddSingleton<IUpdateSourceProvider, MySourceProvider>();
+```
+
+The provider receives the service provider when `IUpdateSource` is resolved, so it can use
+`IHttpClientFactory` and logging from DI. Use `HttpDownloader` for shared HTTP download, progress
+and SHA-256 handling.
+
+## Migrating from AppUp 2.x
+
+`AppUp` 3.0.0 removes the built-in GitHub source from the core package and removes the
+`UpdateSourceKind` enum:
+
+1. Add the provider package: `dotnet add package AppUp.GitHub`.
+2. Register it after `AddAppUp`: `services.AddAppUpGitHub(configuration)`.
+3. Set `Updater:Source:Kind` to `"GitHub"` (or another provider kind) in configuration.
+4. Move GitHub-specific settings into `GitHubUpdateOptions` or keep them under `Updater:Source`
+   for configuration binding.
+5. Replace `UpdateSourceKind.GitHub` with `"GitHub"` and construct providers with their own option
+   type, for example `new GitHubUpdateSource(new GitHubUpdateOptions { ... })`.

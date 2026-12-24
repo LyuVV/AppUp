@@ -1,8 +1,9 @@
+using System.Net.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using System.Net.Http;
 
 namespace AppUp;
 
@@ -43,14 +44,17 @@ public static class ServiceCollectionExtensions
 
     private static void AddCore(IServiceCollection services)
     {
-        services.AddHttpClient("AppUp.GitHub");
-        services.AddHttpClient("AppUp.Manifest");
+        services.AddHttpClient(ManifestUpdateSourceProvider.HttpClientName, (serviceProvider, client) =>
+        {
+            UpdaterOptions options = serviceProvider.GetRequiredService<IOptions<UpdaterOptions>>().Value;
+            client.Timeout = TimeSpan.FromSeconds(Math.Max(1, options.Source.TimeoutSeconds));
+        });
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IUpdateSourceProvider, ManifestUpdateSourceProvider>());
 
         services.AddSingleton<IUpdateSource>(serviceProvider =>
         {
             UpdaterOptions options = serviceProvider.GetRequiredService<IOptions<UpdaterOptions>>().Value;
-            IHttpClientFactory factory = serviceProvider.GetRequiredService<IHttpClientFactory>();
-            return CreateSource(options, factory, serviceProvider);
+            return CreateSource(options, serviceProvider);
         });
 
         services.AddSingleton<IUpdateInstaller>(serviceProvider =>
@@ -72,28 +76,24 @@ public static class ServiceCollectionExtensions
         });
     }
 
-    private static IUpdateSource CreateSource(
-        UpdaterOptions options,
-        IHttpClientFactory factory,
-        IServiceProvider serviceProvider)
+    private static IUpdateSource CreateSource(UpdaterOptions options, IServiceProvider serviceProvider)
     {
-        HttpClient client = factory.CreateClient(options.Source.Kind switch
-        {
-            UpdateSourceKind.Manifest => "AppUp.Manifest",
-            _ => "AppUp.GitHub",
-        });
+        string kind = options.Source.Kind?.Trim() ?? string.Empty;
+        IReadOnlyList<IUpdateSourceProvider> providers = serviceProvider.GetServices<IUpdateSourceProvider>().ToList();
+        IUpdateSourceProvider? provider = providers.FirstOrDefault(candidate =>
+            string.Equals(candidate.Kind, kind, StringComparison.OrdinalIgnoreCase));
 
-        return options.Source.Kind switch
+        if (provider is null)
         {
-            UpdateSourceKind.Manifest => (IUpdateSource)new ManifestUpdateSource(
-                options.Source,
-                client,
-                serviceProvider.GetService<ILogger<ManifestUpdateSource>>()),
-            UpdateSourceKind.GitHub => new GitHubUpdateSource(
-                options.Source,
-                client,
-                serviceProvider.GetService<ILogger<GitHubUpdateSource>>()),
-            _ => throw new InvalidOperationException($"Unsupported source kind '{options.Source.Kind}'."),
-        };
+            string registered = providers.Count == 0
+                ? "none"
+                : string.Join(", ", providers.Select(candidate => candidate.Kind).Distinct(StringComparer.OrdinalIgnoreCase));
+            string message = string.IsNullOrWhiteSpace(kind)
+                ? $"No update source kind is configured. Set 'Updater:Source:Kind'. Registered providers: {registered}."
+                : $"No update source provider is registered for kind '{kind}'. Register the provider package (for example AddAppUpGitHub, AddAppUpGitLab, AddAppUpBitbucket, AddAppUpGitVerse or AddAppUpGitee). Registered providers: {registered}.";
+            throw new InvalidOperationException(message);
+        }
+
+        return provider.Create(serviceProvider);
     }
 }

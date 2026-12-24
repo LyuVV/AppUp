@@ -4,6 +4,11 @@
 `services.AddAppUp(configuration)`. The same options can be configured in code with
 `services.AddAppUp(o => { ... })` or by constructing `Updater` manually.
 
+Version providers are separate packages (`AppUp.GitHub`, `AppUp.GitLab`, `AppUp.Bitbucket`,
+`AppUp.GitVerse`, `AppUp.Gitee`); register the provider you use in addition to `AddAppUp`. The
+built-in `Manifest` source needs no extra package. See [providers.md](providers.md) for provider
+options, endpoints and limitations.
+
 ## `Updater` section
 
 ```json
@@ -19,7 +24,7 @@
     "MainExecutablePath": null,
     "Source": {
       "Kind": "GitHub",
-      "Owner": "octocat",
+      "Owner": "myorg",
       "Repository": "MyApp",
       "TokenEnvironmentVariable": "APPUP_GITHUB_TOKEN",
       "TimeoutSeconds": 30
@@ -38,23 +43,22 @@
 | `AutoRestart` | `true` | Whether the application is restarted after a successful install. Can be overridden per `InstallAsync(update, restart: ...)` call. |
 | `ApplicationDirectory` | `null` | Absolute path of the directory to install into. Defaults to the directory of `MainExecutablePath`. |
 | `MainExecutablePath` | `null` | Absolute path of the main executable that is restarted after an update. Defaults to the current process executable. |
-| `Source` | GitHub | Version source options (see below). |
+| `Source` | Manifest | Version source options (see below). |
 
 ### `Source` options
 
-| Key | Default | Applies to | Description |
-|---|---|---|---|
-| `Kind` | `GitHub` | both | `GitHub` (GitHub Releases REST API) or `Manifest` (HTTP JSON manifest). |
-| `Owner` | — | GitHub | GitHub user or organization owning the release repository. Required for `GitHub`. |
-| `Repository` | — | GitHub | Release repository name. Required for `GitHub`. |
-| `Token` | `null` | GitHub | GitHub token used directly. Prefer `TokenEnvironmentVariable` to keep secrets out of configuration files. |
-| `TokenEnvironmentVariable` | `GITHUB_TOKEN` | GitHub | Name of the environment variable that holds the token. Checked only when `Token` is empty. Set it to an application-specific name (e.g. `APPUP_GITHUB_TOKEN`): `GITHUB_TOKEN` is commonly set in CI shells and developer machines for other tools and may be invalid or unrelated. |
-| `TimeoutSeconds` | `30` | both | HTTP timeout for source requests and asset downloads. |
-| `ApiBaseAddress` | `https://api.github.com` | GitHub | Alternative GitHub API base address (GitHub Enterprise or tests). |
-| `ManifestUrl` | `null` | Manifest | Absolute URL of the JSON manifest. Required for `Manifest`. |
+Core options are read from `Updater:Source` by `AppUp`:
 
-The `Manifest` source performs plain unauthenticated GET requests for the manifest and its assets;
-only use it for publicly reachable URLs.
+| Key | Default | Description |
+|---|---|---|
+| `Kind` | `Manifest` | Provider kind, compared case-insensitively: `Manifest` (built in) or a kind registered by a provider package such as `GitHub`, `GitLab`, `Bitbucket`, `GitVerse`, `Gitee`. Resolving an unknown or unregistered kind throws `InvalidOperationException`. |
+| `TimeoutSeconds` | `30` | HTTP timeout for source requests and asset downloads. Provider packages also bind their own `TimeoutSeconds` from `Updater:Source`. |
+| `ManifestUrl` | `null` | Absolute URL of the JSON manifest. Required for `Manifest`. |
+
+Provider-specific keys (`Owner`, `Repository`, `Project`, `Workspace`, `Token`,
+`TokenEnvironmentVariable`, `ApiBaseAddress`, ...) belong to the provider package that binds them
+from the same `Updater:Source` section. See [providers.md](providers.md) for the full option tables
+and authentication behavior of each provider.
 
 ## Changelog
 
@@ -66,19 +70,17 @@ only use it for publicly reachable URLs.
 - `TagPrefix`, `IncludePrereleases` and source failures follow the same rules as
   `CheckForUpdatesAsync()`. `ChangelogEntry.Notes` is the raw release body/notes; use
   `ChangelogFormatter.ToPlainText()` to strip common Markdown markers for plain dialogs.
-- For GitHub Releases every entry comes from the same release list as update checks. For the
-  manifest source, intermediate versions require the optional multi-version `releases` list
-  described in [manifest-source.md](manifest-source.md).
+- Release-based providers (GitHub, GitLab, GitVerse, Gitee) use the same release list as update
+  checks. Bitbucket Cloud uses repository tags. For the manifest source, intermediate versions
+  require the optional multi-version `releases` list described in
+  [manifest-source.md](manifest-source.md).
 
-## GitHub Releases source behavior
+## Provider behavior
 
-- Requests `GET {ApiBaseAddress}/repos/{Owner}/{Repository}/releases?per_page=20`.
-  **Only the first 20 releases** returned by the API are visible to the updater (there is no
-  pagination). Keep the latest releases of each application within the first 20 entries or use a
-  dedicated release repository per application.
-- Draft releases are skipped.
-- Releases marked as pre-release are skipped when `IncludePrereleases` is `false`.
-- Releases are ordered by Semantic Version, not by publication date.
+Each release provider lists its newest 20 releases (latest 20 tags and up to 100 downloads for
+Bitbucket Cloud) without pagination and skips drafts/upcoming releases. Releases are ordered by
+Semantic Version, not by publication date. See [providers.md](providers.md) for endpoints,
+authentication headers, option names and provider-specific limitations.
 
 ## Versioning and tag rules
 
@@ -143,9 +145,8 @@ Note that the **process** architecture is used, not the OS architecture: a 32-bi
   downloaded (`Release`, `Asset` and `FilePath`), ready to pass to `InstallAsync(update, restart)`.
 - If `destinationFilePath` is `null`, the file is saved as
   `%TEMP%\<asset name>`.
-- SHA-256 verification is performed when the source provides a hash. GitHub Releases assets do not
-  carry a hash in the library's GitHub source (`sha256` is supported in the
-  [manifest source](manifest-source.md)).
+- SHA-256 verification is performed when the source provides a hash. Release providers do not
+  expose asset hashes (`sha256` is supported in the [manifest source](manifest-source.md)).
 - `WindowsUpdateInstaller`:
   - `.zip` assets are extracted into a staging directory; other assets are copied as a single file.
   - The installer waits until no process with the name of the main executable exists, then copies
@@ -163,19 +164,23 @@ Note that the **process** architecture is used, not the OS architecture: a 32-bi
 
 ## Manual registration and code-first configuration
 
+Register the provider extension method from its namespace (`using AppUp.GitHub;` for GitHub):
+
 ```csharp
 services.AddAppUp(o =>
 {
     o.CurrentVersion = "1.2.0";
     o.TagPrefix = "myapp-";
     o.AssetPrefix = "myapp";
-    o.Source = new UpdateSourceOptions
-    {
-        Kind = UpdateSourceKind.GitHub,
-        Owner = "octocat",
-        Repository = "MyApp",
-        TokenEnvironmentVariable = "APPUP_GITHUB_TOKEN",
-    };
+    o.Source.Kind = "GitHub";
+    o.Source.TimeoutSeconds = 30;
+});
+services.AddAppUpGitHub(github =>
+{
+    github.Owner = "octocat";
+    github.Repository = "MyApp";
+    github.TokenEnvironmentVariable = "APPUP_GITHUB_TOKEN";
+    github.TimeoutSeconds = 30;
 });
 ```
 
@@ -187,16 +192,15 @@ var options = new UpdaterOptions
     CurrentVersion = "1.2.0",
     TagPrefix = "myapp-",
     AssetPrefix = "myapp",
-    Source = new UpdateSourceOptions
-    {
-        Kind = UpdateSourceKind.GitHub,
-        Owner = "octocat",
-        Repository = "MyApp",
-    },
 };
 
 using IUpdater updater = new Updater(
-    new GitHubUpdateSource(options.Source),
+    new GitHubUpdateSource(new GitHubUpdateOptions
+    {
+        Owner = "octocat",
+        Repository = "MyApp",
+        TokenEnvironmentVariable = "APPUP_GITHUB_TOKEN",
+    }),
     new WindowsUpdateInstaller(options),
     options);
 ```
@@ -205,8 +209,12 @@ using IUpdater updater = new Updater(
 
 | Repository visibility | Runtime token needed? | CI token needed? |
 |---|---|---|
-| Public release repository | No | Fine-grained PAT with `Contents: Read and write` on the release repository, stored as an Actions secret (`RELEASE_REPO_TOKEN`) |
-| Private release repository | Yes — env var named by `TokenEnvironmentVariable` (e.g. `APPUP_GITHUB_TOKEN`) with `Contents: Read-only` | Same PAT type with `Contents: Read and write` on the release repository |
+| Public GitHub release repository | No | Fine-grained PAT with `Contents: Read and write` on the release repository, stored as an Actions secret (`RELEASE_REPO_TOKEN`) |
+| Private GitHub release repository | Yes — env var named by `TokenEnvironmentVariable` (e.g. `APPUP_GITHUB_TOKEN`) with `Contents: Read-only` | Same PAT type with `Contents: Read and write` on the release repository |
+
+The same token-from-environment pattern is available in each provider package (`GITLAB_TOKEN`,
+`BITBUCKET_TOKEN`, `GITVERSE_TOKEN`, `GITEE_TOKEN` by default); see [providers.md](providers.md)
+for provider-specific authentication details.
 
 Never commit tokens to the repository and avoid baking them into published application packages: a
 token shipped in an application can be extracted by users. Prefer a public release repository with

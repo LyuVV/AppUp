@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
-using AppUp;
+using AppUp.GitHub;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AppUp.Tests;
@@ -30,14 +30,14 @@ public sealed class GitHubUpdateSourceTests
         ]
         """;
 
-    private static UpdateSourceOptions CreateOptions() => new()
+    private static GitHubUpdateOptions CreateOptions() => new()
     {
         Owner = "octocat",
         Repository = "hello",
         ApiBaseAddress = new Uri("https://api.github.test"),
     };
 
-    private static GitHubUpdateSource CreateSource(UpdateSourceOptions options, HttpClient? httpClient = null)
+    private static GitHubUpdateSource CreateSource(GitHubUpdateOptions options, HttpClient? httpClient = null)
     {
         return new GitHubUpdateSource(options, httpClient, NullLogger<GitHubUpdateSource>.Instance);
     }
@@ -129,7 +129,7 @@ public sealed class GitHubUpdateSourceTests
     [InlineData("owner", "")]
     public void Constructor_ThrowsWhenOwnerOrRepositoryMissing(string owner, string repository)
     {
-        var options = new UpdateSourceOptions
+        var options = new GitHubUpdateOptions
         {
             Owner = owner,
             Repository = repository,

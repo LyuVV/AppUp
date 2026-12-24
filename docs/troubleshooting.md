@@ -11,6 +11,28 @@ Enable debug logging (`LogLevel.Debug`) to see what the source fetched.
 
 ## Update check fails (`Succeeded == false`)
 
+### `No update source provider is registered for kind '...'`
+
+The provider package for `Updater:Source:Kind` is not registered. Set `Kind` to a supported value
+and register the matching package after `AddAppUp`, for example:
+
+- `GitHub` → `dotnet add package AppUp.GitHub`, then `services.AddAppUpGitHub(configuration);`
+- `GitLab` → `dotnet add package AppUp.GitLab`, then `services.AddAppUpGitLab(configuration);`
+- `Bitbucket` → `dotnet add package AppUp.Bitbucket`, then `services.AddAppUpBitbucket(configuration);`
+- `GitVerse` → `dotnet add package AppUp.GitVerse`, then `services.AddAppUpGitVerse(configuration);`
+- `Gitee` → `dotnet add package AppUp.Gitee`, then `services.AddAppUpGitee(configuration);`
+- `Manifest` → built in; set `Source:ManifestUrl`.
+
+See [providers.md](providers.md) for configuration keys and token environment variables.
+
+### `... request failed with status 401 (Unauthorized)`
+
+The token sent to the provider API is invalid, expired, or has no access. Each provider has its
+own default environment variable: `GITHUB_TOKEN`, `GITLAB_TOKEN`, `BITBUCKET_TOKEN`,
+`GITVERSE_TOKEN` or `GITEE_TOKEN`. Provider packages use `Token` first and then the environment
+variable named by `TokenEnvironmentVariable`. Use an application-specific variable (for example
+`APPUP_GITHUB_TOKEN`) to avoid unrelated shell tokens.
+
 ### `GitHub Releases request failed with status 401 (Unauthorized) ... Bad credentials`
 
 The token sent to the GitHub API is invalid, expired, or has no access.
@@ -18,8 +40,8 @@ The token sent to the GitHub API is invalid, expired, or has no access.
 Runtime checks:
 
 1. Is the repository private? If yes, a token is required; if public, no token is needed.
-2. Does `Source.Token` or the environment variable named by `Source.TokenEnvironmentVariable`
-   contain a valid, non-expired token?
+2. Does `GitHubUpdateOptions.Token` (configuration key `Updater:Source:Token`) or the environment
+   variable named by `TokenEnvironmentVariable` contain a valid, non-expired token?
 3. Remember that a **empty/invalid** value produces the same `Bad credentials` error. The default
    variable name is `GITHUB_TOKEN`, which may hold an unrelated token from another tool or shell.
    Use a dedicated name such as `APPUP_GITHUB_TOKEN` in `appsettings.json` and export it for the
@@ -35,7 +57,8 @@ Runtime checks:
 
 ### `GitHub Releases request failed with status 404 (Not Found)`
 
-- `Source.Owner` or `Source.Repository` is wrong (they must be the release repository, not the
+- `Owner` or `Repository` in `GitHubUpdateOptions` (`Updater:Source:Owner`,
+  `Updater:Source:Repository`) is wrong (they must name the release repository, not the
   application repository if they differ).
 - The repository is private and no valid token offering access was sent.
 - The repository name has a typo or the token is fine-grained and does not include this repository.
@@ -50,14 +73,20 @@ No release could be considered a candidate:
 - `TagPrefix` does not match the actual tags (case-insensitive comparison).
 - The only newer releases are marked as pre-release and `IncludePrereleases` is `false`.
 - The repository has more than 20 releases: only the first 20 returned by the API are checked
-  (`per_page=20`, no pagination). Publish releases in a dedicated repository or keep the latest
-  releases of each application within the newest 20 entries.
+  (`per_page=20`, no pagination; Bitbucket Cloud reads the first page of tags). Publish releases
+  in a dedicated repository or keep the latest releases of each application within the newest 20
+  entries.
 
 ### `GitHub Releases request failed with status 403 (Forbidden)`
 
 Usually a rate limit on an unauthenticated request or a token without permission for a private
 repository. Authenticate with a token that can read the repository contents. Authenticated API
 requests have a much higher rate limit.
+
+The same status rules apply to the other provider packages: their error prefixes are
+`GitLab Releases request failed`, `Bitbucket tags request failed`,
+`Bitbucket downloads request failed`, `GitVerse Releases request failed` and
+`Gitee Releases request failed`.
 
 ## An update exists, but the application says it is up to date
 

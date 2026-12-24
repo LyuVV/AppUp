@@ -12,7 +12,7 @@ describes either the latest version or a list of releases for multi-version chan
    is skipped unless `IncludePrereleases` is enabled. `GetChangelogAsync()` uses the same release list to show every version between the installed and the latest one.
 4. The asset is selected by `AssetPrefix` and the resolved `Rid` (auto-detected on Windows unless
    set explicitly), downloaded from its `url`, and verified against `sha256` when provided.
-5. Installation works the same as for the GitHub source.
+5. Installation works the same as for release providers such as GitHub Releases.
 
 ## Step 1 — Configure the application
 
@@ -37,7 +37,8 @@ Notes:
 - `TagPrefix` is not required by the manifest source (versions are supplied directly), so leave
   it empty or omit it.
   The same versioning rules apply to every version listed in the manifest.
-- `Owner`, `Repository`, `Token` and `TokenEnvironmentVariable` are ignored for `Manifest`.
+- `Owner`, `Repository`, `Token` and `TokenEnvironmentVariable` belong to provider packages such as
+  `AppUp.GitHub` and are ignored by the built-in `Manifest` source.
   The manifest and assets must be reachable without authentication, or you can place them behind a
   CDN/URL that requires no extra headers. For signed URLs, generate a manifest whose asset URLs
   already contain the signature.
@@ -287,7 +288,8 @@ the archive matching its RID, verify the SHA-256 hash and install it.
 
 ## Moving from GitHub Releases to a manifest
 
-- Point `Source.Kind` to `Manifest` and set `Source.ManifestUrl`; remove the GitHub-only keys.
+- Point `Source:Kind` to `Manifest` and set `Source:ManifestUrl`; remove the GitHub-only keys
+  (and the `AppUp.GitHub` package if you no longer use it).
 - Clear `TagPrefix` (not used).
 - Keep `AssetPrefix`, `Rid`/auto-detection and `CurrentVersion` as they are.
 - Include `sha256` in the manifest if you want download integrity verification; this is the main

@@ -45,40 +45,19 @@ public sealed class UpdaterOptions
     public UpdateSourceOptions Source { get; set; } = new();
 }
 
-/// <summary>Configuration of a single version source.</summary>
+/// <summary>Generic configuration of a version source.</summary>
 public sealed class UpdateSourceOptions
 {
-    /// <summary>The kind of the version source.</summary>
-    public UpdateSourceKind Kind { get; set; } = UpdateSourceKind.GitHub;
-
-    /// <summary>GitHub repository owner. Required when <see cref="Kind"/> is <see cref="UpdateSourceKind.GitHub"/>.</summary>
-    public string? Owner { get; set; }
-
-    /// <summary>GitHub repository name. Required when <see cref="Kind"/> is <see cref="UpdateSourceKind.GitHub"/>.</summary>
-    public string? Repository { get; set; }
-
-    /// <summary>Optional GitHub token. When empty, the value is read from <see cref="TokenEnvironmentVariable"/>.</summary>
-    public string? Token { get; set; }
-
-    /// <summary>The environment variable holding a GitHub token. Defaults to "GITHUB_TOKEN".</summary>
-    public string TokenEnvironmentVariable { get; set; } = "GITHUB_TOKEN";
+    /// <summary>
+    /// The source kind, compared case-insensitively against registered <see cref="IUpdateSourceProvider"/> instances.
+    /// Built-in values: "Manifest". Provider packages register additional kinds such as "GitHub", "GitLab",
+    /// "Bitbucket", "GitVerse" and "Gitee".
+    /// </summary>
+    public string Kind { get; set; } = "Manifest";
 
     /// <summary>HTTP timeout in seconds for source requests. Defaults to 30.</summary>
     public int TimeoutSeconds { get; set; } = 30;
 
-    /// <summary>Alternative GitHub API base address (tests, GitHub Enterprise). Defaults to https://api.github.com.</summary>
-    public Uri? ApiBaseAddress { get; set; }
-
-    /// <summary>The manifest URL. Required when <see cref="Kind"/> is <see cref="UpdateSourceKind.Manifest"/>.</summary>
+    /// <summary>The manifest URL. Required when <see cref="Kind"/> is "Manifest".</summary>
     public Uri? ManifestUrl { get; set; }
-}
-
-/// <summary>The supported version source kinds.</summary>
-public enum UpdateSourceKind
-{
-    /// <summary>GitHub Releases via the REST API.</summary>
-    GitHub = 0,
-
-    /// <summary>A version manifest exposed over plain HTTP(S) and described by <see cref="ReleaseManifest"/>.</summary>
-    Manifest = 1,
 }

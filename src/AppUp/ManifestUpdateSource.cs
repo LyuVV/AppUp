@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -6,13 +5,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace AppUp;
 
 /// <summary>
-/// A <see cref="UpdateSourceKind.Manifest"/> source that loads a version manifest
+/// A "Manifest" source that loads a version manifest
 /// from a plain HTTP(S) URL and downloads the assets it declares.
 /// </summary>
 public sealed class ManifestUpdateSource : IUpdateSource
 {
     private readonly ILogger _logger;
-    private readonly UpdateSourceOptions _options;
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
     private readonly Uri _manifestUrl;
@@ -28,13 +26,13 @@ public sealed class ManifestUpdateSource : IUpdateSource
         HttpClient? httpClient = null,
         ILogger<ManifestUpdateSource>? logger = null)
     {
-        _options = options ?? throw new ArgumentNullException(nameof(options));
+        ArgumentNullException.ThrowIfNull(options);
         _manifestUrl = options.ManifestUrl
             ?? throw new ArgumentException("A manifest URL must be provided.", nameof(options));
 
         _logger = logger ?? NullLogger<ManifestUpdateSource>.Instance;
         _ownsHttpClient = httpClient is null;
-        _httpClient = httpClient ?? CreateDefaultClient(options);
+        _httpClient = httpClient ?? HttpDownloader.CreateDefaultClient(Math.Max(1, options.TimeoutSeconds));
     }
 
     /// <inheritdoc />
@@ -112,19 +110,5 @@ public sealed class ManifestUpdateSource : IUpdateSource
         {
             _httpClient.Dispose();
         }
-    }
-
-    private static HttpClient CreateDefaultClient(UpdateSourceOptions options)
-    {
-        var handler = new SocketsHttpHandler
-        {
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-            AutomaticDecompression = DecompressionMethods.All,
-        };
-
-        return new HttpClient(handler)
-        {
-            Timeout = TimeSpan.FromSeconds(Math.Max(1, options.TimeoutSeconds)),
-        };
     }
 }

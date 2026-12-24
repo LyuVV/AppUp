@@ -19,6 +19,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\AppUp\AppUp.csproj" />
+    <ProjectReference Include="..\..\src\AppUp.GitHub\AppUp.GitHub.csproj" />
+    <ProjectReference Include="..\..\src\AppUp.GitLab\AppUp.GitLab.csproj" />
+    <ProjectReference Include="..\..\src\AppUp.Bitbucket\AppUp.Bitbucket.csproj" />
+    <ProjectReference Include="..\..\src\AppUp.GitVerse\AppUp.GitVerse.csproj" />
+    <ProjectReference Include="..\..\src\AppUp.Gitee\AppUp.Gitee.csproj" />
   </ItemGroup>
 
   <ItemGroup>

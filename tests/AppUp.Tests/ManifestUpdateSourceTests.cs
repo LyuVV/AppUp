@@ -34,7 +34,7 @@ public sealed class ManifestUpdateSourceTests
 
     private static UpdateSourceOptions CreateOptions() => new()
     {
-        Kind = UpdateSourceKind.Manifest,
+        Kind = "Manifest",
         ManifestUrl = new Uri("https://example.com/update.json"),
     };
 

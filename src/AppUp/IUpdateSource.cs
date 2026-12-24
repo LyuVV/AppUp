@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 
@@ -20,18 +21,69 @@ public interface IUpdateSource : IDisposable
         CancellationToken cancellationToken = default);
 }
 
-internal static class HttpDownloader
+/// <summary>HTTP helpers shared by update source providers.</summary>
+public static class HttpDownloader
 {
+    /// <summary>Creates an HTTP client with a pooled connection handler and the specified timeout.</summary>
+    /// <param name="timeoutSeconds">Timeout in seconds; values below 1 are treated as 1.</param>
+    public static HttpClient CreateDefaultClient(int timeoutSeconds)
+    {
+        var handler = new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            AutomaticDecompression = DecompressionMethods.All,
+        };
+
+        return new HttpClient(handler)
+        {
+            Timeout = TimeSpan.FromSeconds(Math.Max(1, timeoutSeconds)),
+        };
+    }
+
     /// <summary>Sends a plain GET (no extra headers) and saves the response body to a file.</summary>
-    internal static async Task<DownloadResult> DownloadAsync(
+    /// <param name="httpClient">The HTTP client used to send the request.</param>
+    /// <param name="url">The absolute download URL.</param>
+    /// <param name="expectedSha256">Optional expected SHA-256 hash in hexadecimal form.</param>
+    /// <param name="destinationPath">The local file path to write.</param>
+    /// <param name="progress">Optional download progress in the range 0 to 1.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    public static async Task<DownloadResult> DownloadAsync(
         HttpClient httpClient,
         string url,
         string? expectedSha256,
         string destinationPath,
-        IProgress<double>? progress,
-        CancellationToken cancellationToken)
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(httpClient);
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        return await DownloadAsync(
+            httpClient,
+            request,
+            expectedSha256,
+            destinationPath,
+            progress,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Sends a prepared GET request and saves the response body to a file, verifying the SHA-256 hash when expected.</summary>
+    /// <param name="httpClient">The HTTP client used to send the request.</param>
+    /// <param name="request">The request to send. The caller remains responsible for disposing it.</param>
+    /// <param name="expectedSha256">Optional expected SHA-256 hash in hexadecimal form.</param>
+    /// <param name="destinationPath">The local file path to write.</param>
+    /// <param name="progress">Optional download progress in the range 0 to 1.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    public static async Task<DownloadResult> DownloadAsync(
+        HttpClient httpClient,
+        HttpRequestMessage request,
+        string? expectedSha256,
+        string destinationPath,
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(httpClient);
+        ArgumentNullException.ThrowIfNull(request);
+
         using HttpResponseMessage response = await httpClient
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
@@ -41,13 +93,21 @@ internal static class HttpDownloader
     }
 
     /// <summary>Saves an already-negotiated response body to a file, verifying the SHA-256 hash when expected.</summary>
-    internal static async Task<DownloadResult> SaveAsync(
+    /// <param name="response">The HTTP response whose content is saved.</param>
+    /// <param name="expectedSha256">Optional expected SHA-256 hash in hexadecimal form.</param>
+    /// <param name="destinationPath">The local file path to write.</param>
+    /// <param name="progress">Optional download progress in the range 0 to 1.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    public static async Task<DownloadResult> SaveAsync(
         HttpResponseMessage response,
         string? expectedSha256,
         string destinationPath,
-        IProgress<double>? progress,
-        CancellationToken cancellationToken)
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(destinationPath);
+
         if (!response.IsSuccessStatusCode)
         {
             string body = await ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
@@ -107,8 +167,14 @@ internal static class HttpDownloader
         return DownloadResult.Success(destinationPath);
     }
 
-    internal static async Task<string> ReadBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    /// <summary>Reads the response body for error reporting, truncating it to 500 characters.</summary>
+    /// <param name="response">The HTTP response to read.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    public static async Task<string> ReadBodyAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(response);
         const int maxLength = 500;
         string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         return body.Length <= maxLength ? body : body[..maxLength] + "...";
