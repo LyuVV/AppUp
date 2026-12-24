@@ -187,4 +187,111 @@ public sealed class ManifestUpdateSourceTests
         Assert.False(result.Succeeded);
         Assert.Contains("no download URL", result.Error, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public async Task GetReleases_MultiVersionManifest_ParsesAllReleases()
+    {
+        const string json = """
+            {
+              "releases": [
+                {
+                  "version": "1.3.0",
+                  "name": "App 1.3.0",
+                  "notes": "Notes 1.3.",
+                  "prerelease": false,
+                  "publishedAt": "2026-09-03T12:00:00Z",
+                  "assets": [
+                    {
+                      "name": "app-1.3.0.zip",
+                      "url": "https://example.com/app-1.3.0.zip",
+                      "size": 30
+                    }
+                  ]
+                },
+                {
+                  "version": "1.2.0",
+                  "name": "App 1.2.0",
+                  "notes": "Notes 1.2.",
+                  "prerelease": false,
+                  "publishedAt": "2026-09-02T12:00:00Z",
+                  "assets": [
+                    {
+                      "url": "https://example.com/app-1.2.0.zip"
+                    }
+                  ]
+                },
+                {
+                  "version": "1.1.0-rc.1",
+                  "notes": "Notes 1.1 RC.",
+                  "prerelease": true
+                }
+              ]
+            }
+            """;
+
+        var source = CreateSource(CreateOptions(), CreateClient(StubHttpMessageHandler.RespondJson(json)));
+
+        IReadOnlyList<ReleaseInfo> releases = await source.GetReleasesAsync();
+
+        Assert.Equal(["1.3.0", "1.2.0", "1.1.0-rc.1"], releases.Select(release => release.TagName));
+        ReleaseInfo first = releases[0];
+        Assert.Equal("App 1.3.0", first.Name);
+        Assert.Equal("Notes 1.3.", first.Body);
+        Assert.Equal("https://example.com/update.json", first.HtmlUrl);
+        Assert.Equal(new DateTimeOffset(2026, 9, 3, 12, 0, 0, TimeSpan.Zero), first.PublishedAt);
+        Assert.Equal("app-1.3.0.zip", Assert.Single(first.Assets).Name);
+        Assert.Equal("app-1.2.0.zip", Assert.Single(releases[1].Assets).Name);
+        Assert.True(releases[2].IsPrerelease);
+        Assert.Empty(releases[2].Assets);
+    }
+
+    [Fact]
+    public async Task GetReleases_MultiVersionManifestWithoutReleaseVersion_Throws()
+    {
+        const string json = """
+            {
+              "releases": [
+                { "version": "1.2.0", "notes": "Valid." },
+                { "notes": "Missing version." }
+              ]
+            }
+            """;
+
+        var source = CreateSource(CreateOptions(), CreateClient(StubHttpMessageHandler.RespondJson(json)));
+
+        InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => source.GetReleasesAsync());
+
+        Assert.Contains("without a version", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task GetReleases_MultiVersionManifestWithoutAnyVersion_Throws()
+    {
+        const string json = """{ "releases": [ { "notes": "Missing version." } ] }""";
+
+        var source = CreateSource(CreateOptions(), CreateClient(StubHttpMessageHandler.RespondJson(json)));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => source.GetReleasesAsync());
+    }
+
+    [Fact]
+    public async Task GetReleases_EmptyReleasesArray_FallsBackToTopLevelRelease()
+    {
+        const string json = """
+            {
+              "version": "1.2.0",
+              "notes": "Top-level notes.",
+              "releases": []
+            }
+            """;
+
+        var source = CreateSource(CreateOptions(), CreateClient(StubHttpMessageHandler.RespondJson(json)));
+
+        IReadOnlyList<ReleaseInfo> releases = await source.GetReleasesAsync();
+
+        ReleaseInfo release = Assert.Single(releases);
+        Assert.Equal("1.2.0", release.TagName);
+        Assert.Equal("Top-level notes.", release.Body);
+    }
 }

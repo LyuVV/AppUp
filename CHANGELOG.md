@@ -1,3 +1,10 @@
+## [Unreleased]
+
+### Added
+- Changelog support: `IUpdater.GetChangelogAsync()` returns a `ChangelogResult` with `ChangelogEntry` items for every applicable release newer than `CurrentVersion`, ordered newest first and honouring `TagPrefix` and `IncludePrereleases`.
+- `ChangelogFormatter.ToPlainText()` converts Markdown release notes to plain text for simple dialogs.
+- HTTP manifest supports an optional `releases` array for multi-version changelogs (`ManifestRelease`); existing single-release manifests remain supported.
+
 ## [2.0.2] - 2026-12-19
 
 ### Added

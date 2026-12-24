@@ -6,6 +6,12 @@ public interface IUpdater : IDisposable
     /// <summary>Checks the source for a version newer than the configured current version.</summary>
     Task<UpdateCheckResult> CheckForUpdatesAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Returns release notes for every applicable release newer than the configured current version,
+    /// ordered from newest to oldest.
+    /// </summary>
+    Task<ChangelogResult> GetChangelogAsync(CancellationToken cancellationToken = default);
+
     /// <summary>Downloads the latest applicable release regardless of the current version.</summary>
     Task<DownloadResult> DownloadLatestAsync(
         string? destinationFilePath = null,

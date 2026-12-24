@@ -56,6 +56,20 @@
 The `Manifest` source performs plain unauthenticated GET requests for the manifest and its assets;
 only use it for publicly reachable URLs.
 
+## Changelog
+
+- `GetChangelogAsync()` loads all applicable releases newer than `CurrentVersion` and orders them
+  from newest to oldest by Semantic Version. Releases equal to or older than `CurrentVersion` and
+  invalid tags are omitted; a version is listed once even if the source returns duplicates.
+- When `CurrentVersion` is empty or is not a valid Semantic Version, every applicable release is
+  returned. When no newer release exists, the result succeeds with an empty `Entries` list.
+- `TagPrefix`, `IncludePrereleases` and source failures follow the same rules as
+  `CheckForUpdatesAsync()`. `ChangelogEntry.Notes` is the raw release body/notes; use
+  `ChangelogFormatter.ToPlainText()` to strip common Markdown markers for plain dialogs.
+- For GitHub Releases every entry comes from the same release list as update checks. For the
+  manifest source, intermediate versions require the optional multi-version `releases` list
+  described in [manifest-source.md](manifest-source.md).
+
 ## GitHub Releases source behavior
 
 - Requests `GET {ApiBaseAddress}/repos/{Owner}/{Repository}/releases?per_page=20`.

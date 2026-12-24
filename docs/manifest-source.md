@@ -1,15 +1,15 @@
 # HTTP manifest source
 
 **Scenario:** release metadata and archives are served from any HTTP(S) host (a static site, GitHub
-Pages, a CDN, or your own server) instead of GitHub Releases. AppUp fetches a single JSON manifest
-that describes the latest version and its assets.
+Pages, a CDN, or your own server) instead of GitHub Releases. AppUp fetches a JSON manifest that
+describes either the latest version or a list of releases for multi-version changelogs.
 
 ## How it works
 
 1. AppUp sends a plain `GET` request to `Source.ManifestUrl` (no Authorization header is sent).
-2. The manifest declares one version and the list of downloadable assets.
+2. The manifest declares one version or an optional `releases` array with multiple versions; each release contains its downloadable assets.
 3. The version is compared with `CurrentVersion` using Semantic Versioning 2.0.0; `prerelease: true`
-   is skipped unless `IncludePrereleases` is enabled.
+   is skipped unless `IncludePrereleases` is enabled. `GetChangelogAsync()` uses the same release list to show every version between the installed and the latest one.
 4. The asset is selected by `AssetPrefix` and the resolved `Rid` (auto-detected on Windows unless
    set explicitly), downloaded from its `url`, and verified against `sha256` when provided.
 5. Installation works the same as for the GitHub source.
@@ -34,8 +34,9 @@ that describes the latest version and its assets.
 
 Notes:
 
-- `TagPrefix` is not used by the manifest source (the manifest supplies a single version), so leave
+- `TagPrefix` is not required by the manifest source (versions are supplied directly), so leave
   it empty or omit it.
+  The same versioning rules apply to every version listed in the manifest.
 - `Owner`, `Repository`, `Token` and `TokenEnvironmentVariable` are ignored for `Manifest`.
   The manifest and assets must be reachable without authentication, or you can place them behind a
   CDN/URL that requires no extra headers. For signed URLs, generate a manifest whose asset URLs
@@ -86,6 +87,56 @@ Notes:
 | `assets[].sha256` | no | Expected SHA-256 hash (hex). When set, the downloaded file is verified and deleted with a `SHA-256 mismatch` error if it does not match. |
 | `assets[].contentType` | no | MIME type, informational. |
 | `assets[].size` | no | Size in bytes, informational. |
+
+### Multi-version manifest
+
+To show a full changelog, replace the top-level release fields with a `releases` array. Each entry
+uses the same fields as a single-release manifest (`version`, `name`, `notes`, `prerelease`,
+`publishedAt`, `assets`). When `releases` is present and non-empty, it takes precedence over the
+top-level fields; an empty array falls back to the top-level release.
+
+```json
+{
+  "releases": [
+    {
+      "version": "1.3.0",
+      "name": "MyApp 1.3.0",
+      "notes": "Added the update changelog dialog.",
+      "prerelease": false,
+      "publishedAt": "2026-09-15T14:24:34Z",
+      "assets": [
+        {
+          "name": "myapp-1.3.0-win-x64.zip",
+          "url": "https://myorg.github.io/myapp-releases/myapp-1.3.0-win-x64.zip",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "contentType": "application/zip",
+          "size": 123456
+        }
+      ]
+    },
+    {
+      "version": "1.2.0",
+      "name": "MyApp 1.2.0",
+      "notes": "Fixed restart handling.",
+      "prerelease": false,
+      "publishedAt": "2026-09-01T10:00:00Z",
+      "assets": [
+        {
+          "name": "myapp-1.2.0-win-x64.zip",
+          "url": "https://myorg.github.io/myapp-releases/myapp-1.2.0-win-x64.zip",
+          "sha256": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+          "contentType": "application/zip",
+          "size": 120000
+        }
+      ]
+    }
+  ]
+}
+```
+
+Keep enough older releases in the array to cover the versions users may update from. Every entry
+must have a non-empty `version`; entries without it make the manifest invalid. `GetChangelogAsync()`
+filters and orders the entries by Semantic Version.
 
 Naming rules for `assets[].name` are the same as for GitHub Releases:
 start with `AssetPrefix` and include the RID when one is resolved

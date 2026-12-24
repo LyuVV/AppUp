@@ -82,6 +82,28 @@ public sealed class Updater : IUpdater
     }
 
     /// <inheritdoc />
+    public async Task<ChangelogResult> GetChangelogAsync(CancellationToken cancellationToken = default)
+    {
+        string current = NormalizeCurrentVersion();
+        try
+        {
+            IReadOnlyList<ReleaseInfo> releases = await _source.GetReleasesAsync(cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<ChangelogEntry> entries = BuildChangelog(current, releases);
+            _logger.LogDebug("Changelog contains {Count} release(s) newer than {CurrentVersion}.", entries.Count, current);
+            return ChangelogResult.Success(current, entries);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Changelog retrieval failed.");
+            return ChangelogResult.Failed(exception.Message);
+        }
+    }
+
+    /// <inheritdoc />
     public async Task<DownloadResult> DownloadLatestAsync(
         string? destinationFilePath = null,
         IProgress<double>? progress = null,
@@ -217,13 +239,7 @@ public sealed class Updater : IUpdater
 
         foreach (ReleaseInfo release in releases)
         {
-            if (_options.IncludePrereleases == false && release.IsPrerelease)
-            {
-                continue;
-            }
-
-            string stripped = StripTagPrefix(release.TagName);
-            if (!SemanticVersion.TryParse(stripped, out SemanticVersion version))
+            if (!TryGetApplicableVersion(release, out SemanticVersion version))
             {
                 continue;
             }
@@ -236,6 +252,46 @@ public sealed class Updater : IUpdater
         }
 
         return candidate;
+    }
+
+    private IReadOnlyList<ChangelogEntry> BuildChangelog(string current, IReadOnlyList<ReleaseInfo> releases)
+    {
+        SemanticVersion? currentVersion = SemanticVersion.TryParse(current, out SemanticVersion parsedCurrent)
+            ? parsedCurrent
+            : null;
+
+        List<(SemanticVersion Version, ReleaseInfo Release)> candidates = [];
+        foreach (ReleaseInfo release in releases)
+        {
+            if (!TryGetApplicableVersion(release, out SemanticVersion version))
+            {
+                continue;
+            }
+
+            if (currentVersion is { } parsed && version <= parsed)
+            {
+                continue;
+            }
+
+            candidates.Add((version, release));
+        }
+
+        return candidates
+            .OrderByDescending(candidate => candidate.Version)
+            .DistinctBy(candidate => candidate.Version)
+            .Select(candidate => new ChangelogEntry(candidate.Version, candidate.Release))
+            .ToList();
+    }
+
+    private bool TryGetApplicableVersion(ReleaseInfo release, out SemanticVersion version)
+    {
+        version = default;
+        if (!_options.IncludePrereleases && release.IsPrerelease)
+        {
+            return false;
+        }
+
+        return SemanticVersion.TryParse(StripTagPrefix(release.TagName), out version);
     }
 
     private bool HasAssetForRid(ReleaseInfo release) =>

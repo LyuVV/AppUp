@@ -55,13 +55,14 @@ public sealed class ManifestUpdateSource : IUpdateSource
         string json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         ReleaseManifest? manifest = JsonSerializer.Deserialize<ReleaseManifest>(json);
 
-        if (manifest is null || string.IsNullOrWhiteSpace(manifest.Version))
+        if (manifest is null)
         {
             throw new InvalidOperationException("The manifest does not declare a version.");
         }
 
-        _logger.LogDebug("Loaded manifest version {Version} from {Url}.", manifest.Version, _manifestUrl);
-        return [manifest.ToModel(_manifestUrl)];
+        IReadOnlyList<ReleaseInfo> releases = manifest.ToModels(_manifestUrl);
+        _logger.LogDebug("Loaded {Count} release(s) from manifest {Url}.", releases.Count, _manifestUrl);
+        return releases;
     }
 
     /// <inheritdoc />

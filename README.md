@@ -11,6 +11,7 @@ Updates are published either as GitHub Releases or as a version manifest served 
 ## Features
 
 - Version sources: **GitHub Releases** (REST API) and **URL version manifests**.
+- Changelog between the installed and the latest version via `GetChangelogAsync`, with a dependency-free plain-text formatter for simple dialogs.
 - Strict Semantic Versioning 2.0.0 comparison (supports `v`/`V` tag prefixes, pre-releases and build metadata).
 - Shared-repository support: releases are filtered by an application-specific **tag prefix**
   (e.g. `myapp-1.2.0`), so one repository can serve many applications.
@@ -98,6 +99,27 @@ if (result.IsUpdateAvailable)
 
 `UpdateCheckResult` exposes `Succeeded`, `CurrentVersion`, `LatestRelease`, `IsUpdateAvailable` and `Message`.
 Transport and API failures do not throw; they are returned as `Succeeded == false` with the error in `Message`.
+
+### Showing the changelog
+
+`GetChangelogAsync()` returns release notes for every applicable release newer than `CurrentVersion`
+up to the latest one, ordered from newest to oldest. It honours `TagPrefix` and `IncludePrereleases`:
+
+```csharp
+ChangelogResult changelog = await updater.GetChangelogAsync();
+
+if (changelog.Succeeded)
+{
+    foreach (ChangelogEntry entry in changelog.Entries)
+    {
+        Console.WriteLine($"{entry.Version}: {ChangelogFormatter.ToPlainText(entry.Notes)}");
+    }
+}
+```
+
+`ChangelogEntry` exposes the parsed `Version`, the raw `Notes`, the original `Release` and its
+metadata. `ChangelogFormatter.ToPlainText()` removes common Markdown markers when a simple dialog
+cannot render Markdown. Source failures are returned as `Succeeded == false` with the error in `Error`.
 
 ### Downloading and installing
 
