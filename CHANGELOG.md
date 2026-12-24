@@ -1,4 +1,4 @@
-## [Unreleased]
+## [2.1.0] - 2026-12-25
 
 ### Added
 - Changelog support: `IUpdater.GetChangelogAsync()` returns a `ChangelogResult` with `ChangelogEntry` items for every applicable release newer than `CurrentVersion`, ordered newest first and honouring `TagPrefix` and `IncludePrereleases`.
