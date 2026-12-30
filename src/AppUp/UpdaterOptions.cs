@@ -51,7 +51,7 @@ public sealed class UpdateSourceOptions
     /// <summary>
     /// The source kind, compared case-insensitively against registered <see cref="IUpdateSourceProvider"/> instances.
     /// Built-in values: "Manifest". Provider packages register additional kinds such as "GitHub", "GitLab",
-    /// "Bitbucket", "GitVerse" and "Gitee".
+    /// "Bitbucket", "GitVerse", "Gitee" and "OwnHub".
     /// </summary>
     public string Kind { get; set; } = "Manifest";
 

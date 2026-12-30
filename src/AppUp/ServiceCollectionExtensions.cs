@@ -90,7 +90,7 @@ public static class ServiceCollectionExtensions
                 : string.Join(", ", providers.Select(candidate => candidate.Kind).Distinct(StringComparer.OrdinalIgnoreCase));
             string message = string.IsNullOrWhiteSpace(kind)
                 ? $"No update source kind is configured. Set 'Updater:Source:Kind'. Registered providers: {registered}."
-                : $"No update source provider is registered for kind '{kind}'. Register the provider package (for example AddAppUpGitHub, AddAppUpGitLab, AddAppUpBitbucket, AddAppUpGitVerse or AddAppUpGitee). Registered providers: {registered}.";
+                : $"No update source provider is registered for kind '{kind}'. Register the provider package (for example AddAppUpGitHub, AddAppUpGitLab, AddAppUpBitbucket, AddAppUpGitVerse, AddAppUpGitee or AddAppUpOwnHub). Registered providers: {registered}.";
             throw new InvalidOperationException(message);
         }
 

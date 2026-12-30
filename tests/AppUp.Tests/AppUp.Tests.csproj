@@ -27,6 +27,7 @@
     <ProjectReference Include="..\..\src\AppUp.GitVerse\AppUp.GitVerse.csproj" />
     <ProjectReference Include="..\..\src\AppUp.Gitee\AppUp.Gitee.csproj" />
     <ProjectReference Include="..\..\src\AppUp.OwnHubMiddleware\AppUp.OwnHubMiddleware.csproj" />
+    <ProjectReference Include="..\..\src\AppUp.OwnHub\AppUp.OwnHub.csproj" />
   </ItemGroup>
 
   <ItemGroup>

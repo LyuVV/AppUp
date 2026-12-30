@@ -154,6 +154,25 @@ The manifest response is generated from the incoming request's scheme and host. 
 behind a reverse proxy, configure ASP.NET Core forwarded headers so those values match the public
 URL.
 
+## Client library
+
+Use the separate `AppUp.OwnHub` package to consume this API with the typed provider instead of the
+`Manifest` source. It maps `/versions`, `/latest` and `/versions/{version}/changelog` to AppUp
+releases and verifies downloaded assets with the stored SHA-256 hash:
+
+```csharp
+using AppUp;
+using AppUp.OwnHub;
+
+services.AddAppUp(configuration);
+services.AddAppUpOwnHub(configuration);
+```
+
+Set `Updater:Source:Kind` to `OwnHub` and `Updater:Source:BaseUrl` to the middleware base URL, for
+example `https://updates.example.com/appup/api`. Authentication is configured on the underlying
+`HttpClient` by the caller. See [ownhub-client.md](ownhub-client.md) for options, client
+configuration and authentication examples.
+
 ## Publishing releases
 
 Upload metadata first and then each asset:

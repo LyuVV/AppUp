@@ -1,9 +1,13 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
 using AppUp;
 using AppUp.Bitbucket;
 using AppUp.Gitee;
 using AppUp.GitHub;
 using AppUp.GitLab;
 using AppUp.GitVerse;
+using AppUp.OwnHub;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -156,6 +160,7 @@ public sealed class DependencyInjectionTests
     [InlineData("Bitbucket", typeof(BitbucketUpdateSource))]
     [InlineData("GitVerse", typeof(GitVerseUpdateSource))]
     [InlineData("Gitee", typeof(GiteeUpdateSource))]
+    [InlineData("OwnHub", typeof(OwnHubUpdateSource))]
     public void ProviderPackages_ResolveSourceFromConfiguration(string kind, Type expectedSourceType)
     {
         Dictionary<string, string?> values = new()
@@ -170,6 +175,9 @@ public sealed class DependencyInjectionTests
             case "Bitbucket":
                 values["Updater:Source:Workspace"] = "workspace";
                 values["Updater:Source:Repository"] = "repository";
+                break;
+            case "OwnHub":
+                values["Updater:Source:BaseUrl"] = "https://updates.example.test/appup/api";
                 break;
             default:
                 values["Updater:Source:Owner"] = "owner";
@@ -198,6 +206,9 @@ public sealed class DependencyInjectionTests
                 break;
             case "Gitee":
                 services.AddAppUpGitee(configuration);
+                break;
+            case "OwnHub":
+                services.AddAppUpOwnHub(configuration);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind));
@@ -239,5 +250,95 @@ public sealed class DependencyInjectionTests
         using ServiceProvider provider = services.BuildServiceProvider();
 
         Assert.Throws<ArgumentException>(() => provider.GetRequiredService<IUpdateSource>());
+    }
+
+    [Fact]
+    public void AddAppUp_OwnHubKindWithoutProvider_ThrowsHelpfulError()
+    {
+        var services = new ServiceCollection();
+
+        services.AddAppUp(options => options.Source.Kind = "OwnHub");
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+            () => provider.GetRequiredService<IUpdateSource>());
+        Assert.Contains("OwnHub", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("AddAppUpOwnHub", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AddAppUpOwnHub_WithConfigurationSection_BindsOptionsAndClientTimeout()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Updater:CurrentVersion"] = "1.0.0",
+                ["Updater:Source:Kind"] = "OwnHub",
+                ["Updater:Source:BaseUrl"] = "https://updates.example.test/appup/api",
+                ["Updater:Source:TimeoutSeconds"] = "55",
+            })
+            .Build();
+
+        var services = new ServiceCollection();
+
+        services.AddAppUp(configuration);
+        services.AddAppUpOwnHub(configuration);
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        OwnHubUpdateOptions ownHub = provider.GetRequiredService<IOptions<OwnHubUpdateOptions>>().Value;
+        IUpdateSource source = provider.GetRequiredService<IUpdateSource>();
+        IHttpClientFactory factory = provider.GetRequiredService<IHttpClientFactory>();
+        using HttpClient client = factory.CreateClient(OwnHubUpdateSource.HttpClientName);
+
+        Assert.Equal(new Uri("https://updates.example.test/appup/api"), ownHub.BaseUrl);
+        Assert.Equal(55, ownHub.TimeoutSeconds);
+        Assert.IsType<OwnHubUpdateSource>(source);
+        Assert.Equal(TimeSpan.FromSeconds(55), client.Timeout);
+    }
+
+    [Fact]
+    public void AddAppUpOwnHub_MissingBaseUrl_ThrowsWhenSourceResolved()
+    {
+        var services = new ServiceCollection();
+
+        services.AddAppUp(options => options.Source.Kind = "OwnHub");
+        services.AddAppUpOwnHub(_ => { });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        Assert.Throws<ArgumentException>(() => provider.GetRequiredService<IUpdateSource>());
+    }
+
+    [Fact]
+    public async Task AddAppUpOwnHub_ConfiguredAuthorizationHeader_IsSentOnRequests()
+    {
+        string? authorization = null;
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            authorization = request.Headers.Authorization?.ToString();
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]", Encoding.UTF8, "application/json"),
+            };
+        });
+
+        var services = new ServiceCollection();
+
+        services.AddAppUp(options => options.Source.Kind = "OwnHub");
+        services.AddAppUpOwnHub(
+            options => options.BaseUrl = new Uri("https://updates.example.test/appup/api"),
+            client => client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "caller-token"));
+        services.AddHttpClient(OwnHubUpdateSource.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => handler);
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        IUpdateSource source = provider.GetRequiredService<IUpdateSource>();
+        IReadOnlyList<ReleaseInfo> releases = await source.GetReleasesAsync();
+
+        Assert.Empty(releases);
+        Assert.Equal("Bearer caller-token", authorization);
     }
 }
