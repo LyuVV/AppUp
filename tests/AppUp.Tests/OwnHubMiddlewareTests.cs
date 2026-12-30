@@ -6,9 +6,11 @@ using System.Text.Json;
 using AppUp;
 using AppUp.OwnHubMiddleware;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
 
 namespace AppUp.Tests;
@@ -55,13 +57,18 @@ public sealed class OwnHubMiddlewareTests : IDisposable
         byte[]? bodyBytes = null,
         string? contentType = null,
         string host = "example.com",
-        string scheme = "https")
+        string scheme = "https",
+        string? pathBase = null)
     {
         var context = new DefaultHttpContext();
         context.Request.Method = method;
         context.Request.Path = path;
         context.Request.Scheme = scheme;
         context.Request.Host = new HostString(host);
+        if (pathBase is not null)
+        {
+            context.Request.PathBase = pathBase;
+        }
         if (jsonBody is not null)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(jsonBody);
@@ -231,6 +238,15 @@ public sealed class OwnHubMiddlewareTests : IDisposable
     [InlineData("dir\\evil.zip")]
     [InlineData("release.json")]
     [InlineData("RELEASE.JSON")]
+    [InlineData("release.json.")]
+    [InlineData("release.json .")]
+    [InlineData("trailing.zip.")]
+    [InlineData("trailing.zip ")]
+    [InlineData("CON")]
+    [InlineData("con.zip")]
+    [InlineData("NUL.txt")]
+    [InlineData("COM1")]
+    [InlineData("lpt9.log")]
     [InlineData("bad:name.zip")]
     [InlineData("bad?name.zip")]
     [InlineData(" leading.zip")]
@@ -245,9 +261,57 @@ public sealed class OwnHubMiddlewareTests : IDisposable
     [InlineData("app-1.2.0.zip")]
     [InlineData("app-1.2.0-win-x64.tar.gz")]
     [InlineData("my app (1).zip")]
+    [InlineData("console.zip")]
+    [InlineData("null.txt")]
+    [InlineData("com10.zip")]
     public void Store_AcceptsValidAssetNames(string assetName)
     {
         Assert.True(FileSystemReleaseStore.IsValidAssetName(assetName, out _));
+    }
+
+    [Fact]
+    public async Task Store_ConcurrentMetadataReadsAndAssetUploads_Succeed()
+    {
+        var store = new FileSystemReleaseStore(_tempDirectory);
+        await store.CreateOrUpdateVersionAsync("1.2.0", "App 1.2.0", "Notes.", null, false);
+        byte[] payload = Encoding.UTF8.GetBytes("concurrent payload");
+
+        List<Task> tasks = [];
+        for (int index = 0; index < 8; index++)
+        {
+            tasks.Add(Task.Run(async () =>
+            {
+                for (int iteration = 0; iteration < 5; iteration++)
+                {
+                    StoredReleaseMetadata? metadata = await store.GetVersionAsync("1.2.0");
+                    Assert.NotNull(metadata);
+                    await store.ListVersionsAsync();
+                }
+            }));
+            int writerIndex = index;
+            tasks.Add(Task.Run(async () =>
+            {
+                for (int iteration = 0; iteration < 5; iteration++)
+                {
+                    await store.SaveAssetAsync(
+                        "1.2.0",
+                        $"app-{writerIndex}.bin",
+                        new MemoryStream(payload),
+                        "application/octet-stream");
+                }
+            }));
+        }
+
+        await Task.WhenAll(tasks);
+
+        StoredReleaseMetadata? final = await store.GetVersionAsync("1.2.0");
+        Assert.NotNull(final);
+        Assert.Equal(8, final!.Assets.Count);
+        Assert.All(final.Assets, asset =>
+        {
+            Assert.Equal(payload.Length, asset.Size);
+            Assert.Equal(Sha256Hex(payload), asset.Sha256);
+        });
     }
 
     [Fact]
@@ -311,16 +375,66 @@ public sealed class OwnHubMiddlewareTests : IDisposable
     }
 
     [Fact]
+    public async Task Endpoints_Versions_UpdatePreservesOmittedMetadataFields()
+    {
+        OwnHubApiMiddleware middleware = CreateMiddleware(out _);
+        MiddlewareResponse created = await CreateVersionAsync(
+            middleware,
+            "1.0.0",
+            "App 1.0.0",
+            "Initial notes.",
+            prerelease: true);
+        Assert.Equal(201, created.Status);
+
+        MiddlewareResponse partialUpdate = await InvokeAsync(
+            middleware,
+            "POST",
+            "/appup/api/versions",
+            jsonBody: "{\"version\":\"1.0.0\",\"changelog\":\"Partial update.\"}");
+        Assert.Equal(200, partialUpdate.Status);
+        Assert.Equal("App 1.0.0", ReadString(partialUpdate, "name"));
+        Assert.Equal("Partial update.", ReadString(partialUpdate, "changelog"));
+        Assert.Equal("2026-12-01T10:00:00+00:00", ReadString(partialUpdate, "publishedAt"));
+        using (JsonDocument document = JsonDocument.Parse(partialUpdate.Body))
+        {
+            Assert.True(document.RootElement.GetProperty("prerelease").GetBoolean());
+        }
+
+        MiddlewareResponse clearName = await InvokeAsync(
+            middleware,
+            "POST",
+            "/appup/api/versions",
+            jsonBody: "{\"version\":\"1.0.0\",\"name\":null}");
+        Assert.Equal(200, clearName.Status);
+        using (JsonDocument document = JsonDocument.Parse(clearName.Body))
+        {
+            Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("name").ValueKind);
+            Assert.True(document.RootElement.GetProperty("prerelease").GetBoolean());
+        }
+        Assert.Equal("Partial update.", ReadString(clearName, "changelog"));
+    }
+
+    [Fact]
     public async Task Endpoints_Versions_InvalidRequestsReturnBadRequest()
     {
         OwnHubApiMiddleware middleware = CreateMiddleware(out _);
 
         Assert.Equal(400, (await InvokeAsync(middleware, "POST", "/appup/api/versions", jsonBody: "{not json")).Status);
         Assert.Equal(400, (await InvokeAsync(middleware, "POST", "/appup/api/versions", jsonBody: "")).Status);
+        Assert.Equal(400, (await InvokeAsync(middleware, "POST", "/appup/api/versions", jsonBody: "null")).Status);
         Assert.Equal(400, (await InvokeAsync(middleware, "POST", "/appup/api/versions", jsonBody: "{}")).Status);
         Assert.Equal(
             400,
             (await InvokeAsync(middleware, "POST", "/appup/api/versions", jsonBody: "{\"version\":\"invalid\"}")).Status);
+        Assert.Equal(
+            400,
+            (await InvokeAsync(middleware, "POST", "/appup/api/versions", jsonBody: "{\"version\":\"1.0.0\",\"name\":5}")).Status);
+        Assert.Equal(
+            400,
+            (await InvokeAsync(middleware, "POST", "/appup/api/versions", jsonBody: "{\"version\":\"1.0.0\",\"prerelease\":\"yes\"}")).Status);
+        Assert.Equal(
+            400,
+            (await InvokeAsync(middleware, "POST", "/appup/api/versions", jsonBody: "{\"version\":\"1.0.0\",\"publishedAt\":\"not-a-date\"}")).Status);
 
         MiddlewareResponse methodNotAllowed = await InvokeAsync(middleware, "PUT", "/appup/api/versions");
         Assert.Equal(405, methodNotAllowed.Status);
@@ -483,6 +597,28 @@ public sealed class OwnHubMiddlewareTests : IDisposable
     }
 
     [Fact]
+    public async Task Endpoints_Latest_IncludesPathBaseInAbsoluteAssetUrls()
+    {
+        OwnHubApiMiddleware middleware = CreateMiddleware(out _);
+        await CreateVersionAsync(middleware, "1.0.0", "App 1.0", "Notes 1.0.");
+        await UploadAssetAsync(middleware, "1.0.0", "app-1.0.0-win-x64.zip", [1, 2, 3]);
+
+        MiddlewareResponse latest = await InvokeAsync(
+            middleware,
+            "GET",
+            "/appup/api/latest",
+            host: "updates.example.test",
+            scheme: "https",
+            pathBase: "/updates");
+
+        Assert.Equal(200, latest.Status);
+        using JsonDocument document = JsonDocument.Parse(latest.Body);
+        Assert.Equal(
+            "https://updates.example.test/updates/appup/api/downloads/1.0.0/app-1.0.0-win-x64.zip",
+            document.RootElement.GetProperty("assets")[0].GetProperty("url").GetString());
+    }
+
+    [Fact]
     public async Task Endpoints_Latest_EmptyStoreReturnsNotFound()
     {
         OwnHubApiMiddleware middleware = CreateMiddleware(out _);
@@ -600,6 +736,37 @@ public sealed class OwnHubMiddlewareTests : IDisposable
     }
 
     [Fact]
+    public void ResolveStoragePath_ResolvesRelativePathAgainstContentRoot()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment
+        {
+            ContentRootPath = _tempDirectory,
+        });
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        string resolved = OwnHubApplicationBuilderExtensions.ResolveStoragePath("releases", provider);
+
+        Assert.Equal(Path.GetFullPath(Path.Combine(_tempDirectory, "releases")), resolved);
+    }
+
+    [Fact]
+    public void ResolveStoragePath_UsesAbsolutePathUnchanged()
+    {
+        string absolute = Path.GetFullPath(Path.Combine(_tempDirectory, "absolute-releases"));
+        var services = new ServiceCollection();
+        services.AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment
+        {
+            ContentRootPath = Path.Combine(_tempDirectory, "other"),
+        });
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        string resolved = OwnHubApplicationBuilderExtensions.ResolveStoragePath(absolute, provider);
+
+        Assert.Equal(absolute, resolved);
+    }
+
+    [Fact]
     public void UseAppUpOwnHubMiddleware_MissingStoragePathThrows()
     {
         var services = new ServiceCollection();
@@ -655,6 +822,21 @@ public sealed class OwnHubMiddlewareTests : IDisposable
         long? ContentLength,
         Dictionary<string, string> Headers,
         bool NextCalled);
+
+    private sealed class TestWebHostEnvironment : IWebHostEnvironment
+    {
+        public string ApplicationName { get; set; } = "AppUp.Tests";
+
+        public string EnvironmentName { get; set; } = "Development";
+
+        public string WebRootPath { get; set; } = string.Empty;
+
+        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
+
+        public string ContentRootPath { get; set; } = string.Empty;
+
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
 
     private sealed class MiddlewareHttpMessageHandler : HttpMessageHandler
     {

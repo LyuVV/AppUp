@@ -17,6 +17,14 @@ internal sealed class FileSystemReleaseStore
         '<', '>', ':', '"', '/', '\\', '|', '?', '*',
     ];
 
+    private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        "CONIN$", "CONOUT$",
+    };
+
     private readonly string _rootPath;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
 
@@ -73,7 +81,7 @@ internal sealed class FileSystemReleaseStore
         return await ReadMetadataAsync(directory, canonicalVersion, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<ReleaseWriteResult> CreateOrUpdateVersionAsync(
+    public Task<ReleaseWriteResult> CreateOrUpdateVersionAsync(
         string version,
         string? name,
         string? changelog,
@@ -81,6 +89,19 @@ internal sealed class FileSystemReleaseStore
         bool prerelease,
         CancellationToken cancellationToken = default)
     {
+        return CreateOrUpdateVersionAsync(
+            version,
+            new ReleaseMetadataUpdate(name, true, changelog, true, publishedAt, prerelease, true),
+            cancellationToken);
+    }
+
+    public async Task<ReleaseWriteResult> CreateOrUpdateVersionAsync(
+        string version,
+        ReleaseMetadataUpdate update,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+
         string canonicalVersion = CanonicalizeVersion(version);
         string directory = GetVersionDirectory(canonicalVersion);
 
@@ -92,10 +113,10 @@ internal sealed class FileSystemReleaseStore
             var metadata = new StoredReleaseMetadata
             {
                 Version = canonicalVersion,
-                Name = name,
-                Changelog = changelog,
-                PublishedAt = publishedAt ?? existing?.PublishedAt ?? DateTimeOffset.UtcNow,
-                Prerelease = prerelease,
+                Name = update.HasName ? update.Name : existing?.Name,
+                Changelog = update.HasChangelog ? update.Changelog : existing?.Changelog,
+                PublishedAt = update.PublishedAt ?? existing?.PublishedAt ?? DateTimeOffset.UtcNow,
+                Prerelease = update.HasPrerelease ? update.Prerelease : existing?.Prerelease ?? false,
                 Assets = existing?.Assets ?? [],
             };
 
@@ -127,7 +148,9 @@ internal sealed class FileSystemReleaseStore
         }
 
         string finalPath = GetAssetPath(directory, validatedName);
-        string? tempPath = Path.Combine(directory, $".{Guid.NewGuid():N}.upload.tmp");
+        string uploadDirectory = Path.Combine(_rootPath, ".uploads");
+        Directory.CreateDirectory(uploadDirectory);
+        string? tempPath = Path.Combine(uploadDirectory, $"{Guid.NewGuid():N}.upload.tmp");
 
         try
         {
@@ -145,23 +168,54 @@ internal sealed class FileSystemReleaseStore
                 bool existed = metadata.Assets.Any(asset => string.Equals(asset.Name, validatedName, StringComparison.Ordinal))
                     || File.Exists(finalPath);
 
-                File.Move(tempPath, finalPath, overwrite: true);
-                tempPath = null;
-
-                var asset = new StoredAssetMetadata
+                string? backupPath = null;
+                if (File.Exists(finalPath))
                 {
-                    Name = validatedName,
-                    Size = size,
-                    Sha256 = sha256,
-                    ContentType = string.IsNullOrWhiteSpace(contentType) ? null : contentType,
-                };
+                    backupPath = Path.Combine(directory, $".{Guid.NewGuid():N}.backup.tmp");
+                    File.Move(finalPath, backupPath);
+                }
 
-                metadata.Assets.RemoveAll(existing => string.Equals(existing.Name, validatedName, StringComparison.Ordinal));
-                metadata.Assets.Add(asset);
-                metadata.Assets = metadata.Assets.OrderBy(item => item.Name, StringComparer.Ordinal).ToList();
+                bool movedNewAsset = false;
+                try
+                {
+                    File.Move(tempPath, finalPath);
+                    tempPath = null;
+                    movedNewAsset = true;
 
-                await WriteMetadataAsync(directory, metadata, cancellationToken).ConfigureAwait(false);
-                return new AssetWriteResult(asset, !existed);
+                    var asset = new StoredAssetMetadata
+                    {
+                        Name = validatedName,
+                        Size = size,
+                        Sha256 = sha256,
+                        ContentType = string.IsNullOrWhiteSpace(contentType) ? null : contentType,
+                    };
+
+                    metadata.Assets.RemoveAll(existing => string.Equals(existing.Name, validatedName, StringComparison.Ordinal));
+                    metadata.Assets.Add(asset);
+                    metadata.Assets = metadata.Assets.OrderBy(item => item.Name, StringComparer.Ordinal).ToList();
+
+                    await WriteMetadataAsync(directory, metadata, cancellationToken).ConfigureAwait(false);
+                    if (backupPath is not null)
+                    {
+                        TryDeleteFile(backupPath);
+                    }
+
+                    return new AssetWriteResult(asset, !existed);
+                }
+                catch
+                {
+                    if (movedNewAsset)
+                    {
+                        TryDeleteFile(finalPath);
+                    }
+
+                    if (backupPath is not null && File.Exists(backupPath))
+                    {
+                        TryMoveFile(backupPath, finalPath);
+                    }
+
+                    throw;
+                }
             }
             finally
             {
@@ -267,9 +321,23 @@ internal sealed class FileSystemReleaseStore
             return false;
         }
 
+        if (assetName.EndsWith('.'))
+        {
+            reason = "The asset name must not end with a dot.";
+            return false;
+        }
+
         if (assetName.Equals(MetadataFileName, StringComparison.OrdinalIgnoreCase))
         {
             reason = $"The asset name '{MetadataFileName}' is reserved.";
+            return false;
+        }
+
+        int firstDot = assetName.IndexOf('.');
+        string baseName = firstDot >= 0 ? assetName[..firstDot] : assetName;
+        if (ReservedDeviceNames.Contains(baseName))
+        {
+            reason = $"The asset name '{baseName}' is a reserved device name.";
             return false;
         }
 
@@ -306,7 +374,13 @@ internal sealed class FileSystemReleaseStore
 
         try
         {
-            await using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
+            await using FileStream stream = new(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read | FileShare.Delete,
+                4096,
+                useAsync: true);
             StoredReleaseMetadata? metadata = await JsonSerializer
                 .DeserializeAsync<StoredReleaseMetadata>(stream, MetadataJsonOptions, cancellationToken)
                 .ConfigureAwait(false);
@@ -322,6 +396,14 @@ internal sealed class FileSystemReleaseStore
             return metadata;
         }
         catch (JsonException)
+        {
+            return null;
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (DirectoryNotFoundException)
         {
             return null;
         }
@@ -417,7 +499,30 @@ internal sealed class FileSystemReleaseStore
         {
         }
     }
+
+    private static void TryMoveFile(string sourcePath, string destinationPath)
+    {
+        try
+        {
+            File.Move(sourcePath, destinationPath, overwrite: true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
 }
+
+internal sealed record ReleaseMetadataUpdate(
+    string? Name,
+    bool HasName,
+    string? Changelog,
+    bool HasChangelog,
+    DateTimeOffset? PublishedAt,
+    bool Prerelease,
+    bool HasPrerelease);
 
 internal sealed class StoredReleaseMetadata
 {

@@ -22,8 +22,6 @@ Supporting pages:
 - [Configuration reference](configuration.md) — `appsettings.json` options, version and asset
   naming, RID detection, authentication.
 - [Update providers](providers.md) — provider packages, options, endpoints, tokens and limitations.
-- [OwnHub middleware](ownhub-middleware.md) — embedded ASP.NET Core release API, storage layout,
-  endpoint reference and host authentication guidance.
 - [Troubleshooting](troubleshooting.md) — `401`/`403`/`422` errors, missing assets, installation and
   restart issues.
 

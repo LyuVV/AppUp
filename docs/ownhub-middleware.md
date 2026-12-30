@@ -79,8 +79,9 @@ appup-releases/
   server computes each asset's SHA-256 hash and size while streaming the upload; the upload's
   `Content-Type` header is stored as `contentType` when present.
 - Asset names must be plain file names: directory separators, `..`, control characters, invalid
-  file-name characters and the reserved `release.json` name are rejected. Version and asset paths
-  are additionally checked after normalization to stay inside the storage folder.
+  file-name characters, trailing dots, Windows reserved device names (`CON`, `NUL`, `COM1`, ...) and
+  the reserved `release.json` name are rejected. Version and asset paths are additionally checked
+  after normalization to stay inside the storage folder.
 - The middleware does not impose upload size or asset count limits. Configure Kestrel, ASP.NET
   Core request limits or a reverse proxy in the host if you need quotas.
 
@@ -105,9 +106,10 @@ Version metadata in `release.json` (also returned by the API):
 ```
 
 `name`, `changelog` and `publishedAt` are optional. When `publishedAt` is omitted on creation the
-server records the current UTC time; updating an existing version without `publishedAt` keeps the
-previous timestamp. Uploading an asset with an existing name replaces the file and its metadata.
-Changelog absence is not an error.
+server records the current UTC time; on update, omitted `name`, `changelog`, `publishedAt` and
+`prerelease` fields keep their previous values. Sending `null` for `name` or `changelog` clears the
+stored value. Uploading an asset with an existing name replaces the file and its metadata, rolling
+back the file replacement if the metadata cannot be written. Changelog absence is not an error.
 
 ## REST API
 
@@ -118,7 +120,7 @@ return `404`, and unsupported methods return `405` with an `Allow` header.
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/versions` | List all versions, newest Semantic Version first. Each item includes metadata and its `assets` with `sha256`, `size` and `contentType`. |
-| `POST` | `/versions` | Create or update a version. Body: `version` (required), `name`, `changelog`, `publishedAt`, `prerelease`. Returns `201` when created or `200` when updated. |
+| `POST` | `/versions` | Create or update a version. Body: `version` (required), `name`, `changelog`, `publishedAt`, `prerelease`; omitted fields keep existing values on update. Returns `201` when created or `200` when updated. |
 | `GET` | `/versions/{version}` | Get one version and its assets, or `404`. |
 | `DELETE` | `/versions/{version}` | Remove the version folder (metadata and assets). Returns `204`, or `404` when absent. |
 | `GET` | `/versions/{version}/changelog` | Returns `{ "version": "...", "changelog": "..." }`. Returns `changelog: null` with `200` when the version exists without a changelog. |
@@ -177,8 +179,11 @@ placed before `UseAppUpOwnHubMiddleware()`. For example, a simple API key check 
 requests:
 
 ```csharp
+string routePrefix = (app.Configuration["OwnHubMiddleware:RoutePrefix"] ?? "/appup/api").Trim().Trim('/');
+routePrefix = "/" + routePrefix;
+
 app.UseWhen(
-    context => context.Request.Path.StartsWithSegments("/appup/api")
+    context => context.Request.Path.StartsWithSegments(routePrefix)
         && !HttpMethods.IsGet(context.Request.Method),
     branch => branch.Use(async (context, next) =>
     {
@@ -195,6 +200,9 @@ app.UseWhen(
 
 app.UseAppUpOwnHubMiddleware();
 ```
+
+`routePrefix` follows the same configuration value as `OwnHubMiddlewareOptions.RoutePrefix`, so
+the protection also applies when you change the route prefix.
 
 Read the key from configuration or an environment variable; never commit it to the repository. If
 downloads must also be protected, include `downloads` requests in the check and configure the

@@ -233,28 +233,59 @@ internal sealed class OwnHubApiMiddleware
 
     private async Task HandleCreateVersionAsync(HttpContext context)
     {
-        CreateVersionRequest? request = await JsonSerializer
-            .DeserializeAsync<CreateVersionRequest>(context.Request.Body, JsonOptions, context.RequestAborted)
+        using JsonDocument document = await JsonDocument
+            .ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted)
             .ConfigureAwait(false);
-        if (request is null)
-        {
-            await WriteErrorAsync(context, StatusCodes.Status400BadRequest, "A JSON request body is required.").ConfigureAwait(false);
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(request.Version))
+        JsonElement root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object
+            || !TryGetProperty(root, "version", out JsonElement versionElement)
+            || versionElement.ValueKind != JsonValueKind.String
+            || string.IsNullOrWhiteSpace(versionElement.GetString()))
         {
             await WriteErrorAsync(context, StatusCodes.Status400BadRequest, "The version is required.").ConfigureAwait(false);
             return;
         }
 
+        if (!TryReadOptionalString(root, "name", out string? name, out bool hasName)
+            || !TryReadOptionalString(root, "changelog", out string? changelog, out bool hasChangelog))
+        {
+            await WriteErrorAsync(context, StatusCodes.Status400BadRequest, "The name and changelog values must be strings or null.").ConfigureAwait(false);
+            return;
+        }
+
+        bool prerelease = false;
+        bool hasPrerelease = false;
+        if (TryGetProperty(root, "prerelease", out JsonElement prereleaseElement)
+            && prereleaseElement.ValueKind != JsonValueKind.Null)
+        {
+            if (prereleaseElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                await WriteErrorAsync(context, StatusCodes.Status400BadRequest, "The prerelease value must be a boolean.").ConfigureAwait(false);
+                return;
+            }
+
+            prerelease = prereleaseElement.GetBoolean();
+            hasPrerelease = true;
+        }
+
+        DateTimeOffset? publishedAt = null;
+        if (TryGetProperty(root, "publishedAt", out JsonElement publishedAtElement)
+            && publishedAtElement.ValueKind != JsonValueKind.Null)
+        {
+            if (publishedAtElement.ValueKind != JsonValueKind.String
+                || !publishedAtElement.TryGetDateTimeOffset(out DateTimeOffset parsedPublishedAt))
+            {
+                await WriteErrorAsync(context, StatusCodes.Status400BadRequest, "The publishedAt value must be an ISO 8601 timestamp.").ConfigureAwait(false);
+                return;
+            }
+
+            publishedAt = parsedPublishedAt;
+        }
+
         ReleaseWriteResult result = await _store
             .CreateOrUpdateVersionAsync(
-                request.Version,
-                request.Name,
-                request.Changelog,
-                request.PublishedAt,
-                request.Prerelease,
+                versionElement.GetString()!,
+                new ReleaseMetadataUpdate(name, hasName, changelog, hasChangelog, publishedAt, prerelease, hasPrerelease),
                 context.RequestAborted)
             .ConfigureAwait(false);
 
@@ -328,7 +359,7 @@ internal sealed class OwnHubApiMiddleware
             asset.FilePath,
             FileMode.Open,
             FileAccess.Read,
-            FileShare.Read,
+            FileShare.Read | FileShare.Delete,
             81920,
             useAsync: true);
         await stream.CopyToAsync(context.Response.Body, context.RequestAborted).ConfigureAwait(false);
@@ -499,6 +530,46 @@ internal sealed class OwnHubApiMiddleware
         return string.Equals(value, expected, StringComparison.OrdinalIgnoreCase);
     }
 
+    private static bool TryGetProperty(JsonElement root, string name, out JsonElement value)
+    {
+        foreach (JsonProperty property in root.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
+    private static bool TryReadOptionalString(JsonElement root, string name, out string? value, out bool specified)
+    {
+        value = null;
+        specified = false;
+        if (!TryGetProperty(root, name, out JsonElement element))
+        {
+            return true;
+        }
+
+        if (element.ValueKind == JsonValueKind.Null)
+        {
+            specified = true;
+            return true;
+        }
+
+        if (element.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        value = element.GetString();
+        specified = true;
+        return true;
+    }
+
     private static async Task WriteJsonAsync<T>(HttpContext context, T value, int statusCode)
     {
         context.Response.StatusCode = statusCode;
@@ -518,19 +589,6 @@ internal sealed class OwnHubApiMiddleware
         context.Response.Headers["Allow"] = allow;
         await WriteErrorAsync(context, StatusCodes.Status405MethodNotAllowed, "Method not allowed.").ConfigureAwait(false);
     }
-}
-
-internal sealed class CreateVersionRequest
-{
-    public string? Version { get; set; }
-
-    public string? Name { get; set; }
-
-    public string? Changelog { get; set; }
-
-    public DateTimeOffset? PublishedAt { get; set; }
-
-    public bool Prerelease { get; set; }
 }
 
 internal sealed class ReleaseResponse
