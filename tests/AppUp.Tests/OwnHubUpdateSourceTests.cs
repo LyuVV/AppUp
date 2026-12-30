@@ -136,7 +136,7 @@ public sealed class OwnHubUpdateSourceTests : IDisposable
         Assert.Equal("Notes 1.2.", first.Body);
         Assert.False(first.IsPrerelease);
         Assert.Equal(new DateTimeOffset(2026, 9, 1, 12, 0, 0, TimeSpan.Zero), first.PublishedAt);
-        Assert.Equal(3, first.Assets.Count);
+        Assert.Equal(2, first.Assets.Count);
 
         ReleaseAsset archive = first.Assets[0];
         Assert.Equal("myapp-1.2.0-win-x64.zip", archive.Name);
@@ -146,8 +146,7 @@ public sealed class OwnHubUpdateSourceTests : IDisposable
         Assert.Equal("https://updates.example.test/hub/appup/api/downloads/1.2.0/myapp-1.2.0-win-x64.zip", archive.DownloadUrl);
 
         Assert.Equal("https://updates.example.test/hub/appup/api/downloads/1.2.0/notes.txt", first.Assets[1].DownloadUrl);
-        Assert.Equal("https://cdn.example.test/file.zip", first.Assets[2].DownloadUrl);
-        Assert.Equal("file.zip", first.Assets[2].Name);
+        Assert.DoesNotContain(first.Assets, candidate => candidate.Name == "file.zip");
 
         ReleaseInfo second = releases[1];
         Assert.Equal("1.1.0", second.TagName);
@@ -361,6 +360,57 @@ public sealed class OwnHubUpdateSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task DownloadAssetAsync_CrossOriginUrl_IsRejectedWithoutSendingAuthorization()
+    {
+        var handler = new AsyncStubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent([1, 2, 3]),
+        });
+        using HttpClient client = new(handler);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "caller-token");
+        using var source = CreateSource(client);
+
+        DownloadResult result = await source.DownloadAssetAsync(
+            new ReleaseAsset(
+                "file.zip",
+                3,
+                "https://cdn.example.test/file.zip",
+                "application/zip"),
+            GetTempFilePath("cross-origin.zip"));
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("OwnHub origin", result.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(handler.RequestedUrls);
+        Assert.Empty(handler.AuthorizationHeaders);
+    }
+
+    [Fact]
+    public async Task DownloadAssetAsync_ReportsProgress()
+    {
+        byte[] payload = Encoding.UTF8.GetBytes("archive payload");
+        var handler = new AsyncStubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(payload),
+        });
+        using HttpClient client = new(handler);
+        using var source = CreateSource(client);
+        var progress = new RecordingProgress();
+
+        DownloadResult result = await source.DownloadAssetAsync(
+            new ReleaseAsset(
+                "app.zip",
+                payload.Length,
+                "https://updates.example.test/appup/api/downloads/1.2.0/app.zip",
+                "application/zip"),
+            GetTempFilePath("progress.zip"),
+            progress);
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.NotEmpty(progress.Values);
+        Assert.Equal(1d, progress.Values[^1], precision: 6);
+    }
+
+    [Fact]
     public async Task DownloadAssetAsync_ReturnsFailureOnHashMismatchHttpErrorAndMissingUrl()
     {
         byte[] payload = Encoding.UTF8.GetBytes("archive payload");
@@ -554,6 +604,51 @@ public sealed class OwnHubUpdateSourceTests : IDisposable
         Assert.Equal(payload, await File.ReadAllBytesAsync(destination));
     }
 
+    [Fact]
+    public async Task EndToEnd_ReverseProxyPathBase_ResolvesAndDownloadsAssets()
+    {
+        var store = new FileSystemReleaseStore(_tempDirectory);
+        await store.CreateOrUpdateVersionAsync(
+            "1.0.0",
+            "MyApp 1.0.0",
+            "Notes 1.0.",
+            new DateTimeOffset(2026, 8, 1, 10, 0, 0, TimeSpan.Zero),
+            false);
+        byte[] payload = Encoding.UTF8.GetBytes("path base archive");
+        await store.SaveAssetAsync(
+            "1.0.0",
+            "myapp-1.0.0-win-x64.zip",
+            new MemoryStream(payload),
+            "application/zip");
+
+        var middleware = new OwnHubApiMiddleware("/appup/api", store);
+        using var handler = new MiddlewareHttpMessageHandler(middleware, "/updates");
+        using HttpClient client = new(handler);
+        using var source = CreateSource(client, "http://updates.example.test/updates/appup/api");
+
+        IReadOnlyList<ReleaseInfo> releases = await source.GetReleasesAsync();
+
+        ReleaseAsset asset = Assert.Single(Assert.Single(releases).Assets);
+        Assert.Equal(
+            "http://updates.example.test/updates/appup/api/downloads/1.0.0/myapp-1.0.0-win-x64.zip",
+            asset.DownloadUrl);
+
+        string destination = GetTempFilePath("path-base-downloaded.zip");
+        DownloadResult download = await source.DownloadAssetAsync(asset, destination);
+        Assert.True(download.Succeeded, download.Error);
+        Assert.Equal(payload, await File.ReadAllBytesAsync(destination));
+    }
+
+    private sealed class RecordingProgress : IProgress<double>
+    {
+        public List<double> Values { get; } = [];
+
+        public void Report(double value)
+        {
+            Values.Add(value);
+        }
+    }
+
     private sealed class AsyncStubHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _handler;
@@ -585,10 +680,12 @@ public sealed class OwnHubUpdateSourceTests : IDisposable
     private sealed class MiddlewareHttpMessageHandler : HttpMessageHandler
     {
         private readonly OwnHubApiMiddleware _middleware;
+        private readonly string? _pathBase;
 
-        public MiddlewareHttpMessageHandler(OwnHubApiMiddleware middleware)
+        public MiddlewareHttpMessageHandler(OwnHubApiMiddleware middleware, string? pathBase = null)
         {
             _middleware = middleware;
+            _pathBase = pathBase;
         }
 
         protected override async Task<HttpResponseMessage> SendAsync(
@@ -597,7 +694,14 @@ public sealed class OwnHubUpdateSourceTests : IDisposable
         {
             var context = new DefaultHttpContext();
             context.Request.Method = request.Method.Method;
-            context.Request.Path = request.RequestUri!.AbsolutePath;
+            string path = request.RequestUri!.AbsolutePath;
+            if (!string.IsNullOrEmpty(_pathBase))
+            {
+                Assert.StartsWith(_pathBase + "/", path, StringComparison.Ordinal);
+                context.Request.PathBase = _pathBase;
+                path = path[_pathBase.Length..];
+            }
+            context.Request.Path = path;
             context.Request.Scheme = request.RequestUri.Scheme;
             context.Request.Host = new HostString(request.RequestUri.Authority);
             context.Request.QueryString = new QueryString(request.RequestUri.Query);

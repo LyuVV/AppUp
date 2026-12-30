@@ -11,7 +11,7 @@ OwnHub middleware) or from a version manifest served over HTTP(S).
 
 ## Features
 
-- Pluggable version sources: **GitHub Releases**, **GitLab Releases**, **Bitbucket Cloud** tags/downloads, **GitVerse Releases**, **Gitee Releases** (each in its own package) and built-in **URL version manifests**.
+- Pluggable version sources: **GitHub Releases**, **GitLab Releases**, **Bitbucket Cloud** tags/downloads, **GitVerse Releases**, **Gitee Releases**, **OwnHub middleware** (each in its own package) and built-in **URL version manifests**.
 - Changelog between the installed and the latest version via `GetChangelogAsync`, with a dependency-free plain-text formatter for simple dialogs.
 - Strict Semantic Versioning 2.0.0 comparison (supports `v`/`V` tag prefixes, pre-releases and build metadata).
 - Shared-repository support: releases are filtered by an application-specific **tag prefix**

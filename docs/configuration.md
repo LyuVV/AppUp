@@ -70,8 +70,8 @@ for the full option tables and authentication behavior of each provider.
 - `TagPrefix`, `IncludePrereleases` and source failures follow the same rules as
   `CheckForUpdatesAsync()`. `ChangelogEntry.Notes` is the raw release body/notes; use
   `ChangelogFormatter.ToPlainText()` to strip common Markdown markers for plain dialogs.
-- Release-based providers (GitHub, GitLab, GitVerse, Gitee) use the same release list as update
-  checks. Bitbucket Cloud uses repository tags. For the manifest source, intermediate versions
+- Release-based providers (GitHub, GitLab, GitVerse, Gitee, OwnHub) use the same release list as
+  update checks. Bitbucket Cloud uses repository tags. For the manifest source, intermediate versions
   require the optional multi-version `releases` list described in
   [manifest-source.md](manifest-source.md).
 

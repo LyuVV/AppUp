@@ -141,6 +141,13 @@ public sealed class OwnHubUpdateSource : IUpdateSource
             return DownloadResult.Failed($"Asset '{asset.Name}' has no download URL.");
         }
 
+        if (!Uri.TryCreate(asset.DownloadUrl, UriKind.Absolute, out Uri? downloadUri)
+            || !IsAllowedOwnHubUrl(downloadUri))
+        {
+            return DownloadResult.Failed(
+                $"Asset '{asset.Name}' download URL must be an absolute HTTP(S) URL on the OwnHub origin '{_baseUri.GetLeftPart(UriPartial.Authority)}'.");
+        }
+
         try
         {
             DownloadResult result = await HttpDownloader
@@ -262,14 +269,30 @@ public sealed class OwnHubUpdateSource : IUpdateSource
             return null;
         }
 
-        if (candidate is null
-            || (!string.Equals(candidate.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(candidate.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
+        if (candidate is null || !IsAllowedOwnHubUrl(candidate))
         {
             return null;
         }
 
         return candidate.AbsoluteUri;
+    }
+
+    private bool IsAllowedOwnHubUrl(Uri candidate)
+    {
+        if (!candidate.IsAbsoluteUri)
+        {
+            return false;
+        }
+
+        if (!string.Equals(candidate.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(candidate.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return string.Equals(candidate.Scheme, _baseUri.Scheme, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(candidate.Host, _baseUri.Host, StringComparison.OrdinalIgnoreCase)
+            && candidate.Port == _baseUri.Port;
     }
 
     private static string DeriveAssetName(string url)

@@ -129,9 +129,10 @@ return `404`, and unsupported methods return `405` with an `Allow` header.
 | `GET` | `/latest` | Return a `ReleaseManifest` compatible with `ManifestUpdateSource`; `404` when no versions exist. |
 
 Asset entries in version responses include a relative `url` such as
-`/appup/api/downloads/1.2.0/myapp-1.2.0-win-x64.zip`. In `/latest`, asset URLs are absolute for the
-current request (`scheme://host` plus `RoutePrefix`), because `ManifestUpdateSource` requires
-absolute URLs.
+`/appup/api/downloads/1.2.0/myapp-1.2.0-win-x64.zip` (prefixed with the request `PathBase` when
+the host sets one). `Location` headers use the same path. In `/latest`, asset URLs are absolute for
+the current request (`scheme://host` plus `PathBase` and `RoutePrefix`), because
+`ManifestUpdateSource` requires absolute URLs.
 
 `GET /latest` returns the newest version in the top-level manifest fields and also includes a
 `releases` array with every version, newest first. That allows `ManifestUpdateSource` and

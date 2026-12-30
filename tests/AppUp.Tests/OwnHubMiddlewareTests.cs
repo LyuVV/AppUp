@@ -619,6 +619,43 @@ public sealed class OwnHubMiddlewareTests : IDisposable
     }
 
     [Fact]
+    public async Task Endpoints_Versions_IncludesPathBaseInRelativeUrlsAndLocations()
+    {
+        OwnHubApiMiddleware middleware = CreateMiddleware(out _);
+
+        MiddlewareResponse created = await InvokeAsync(
+            middleware,
+            "POST",
+            "/appup/api/versions",
+            jsonBody: "{\"version\":\"1.0.0\"}",
+            pathBase: "/updates");
+        Assert.Equal(201, created.Status);
+        Assert.Equal("/updates/appup/api/versions/1.0.0", created.Headers["Location"]);
+
+        MiddlewareResponse uploaded = await InvokeAsync(
+            middleware,
+            "POST",
+            "/appup/api/versions/1.0.0/assets/app.zip",
+            bodyBytes: [1, 2, 3],
+            contentType: "application/zip",
+            pathBase: "/updates");
+        Assert.Equal(201, uploaded.Status);
+        Assert.Equal("/updates/appup/api/downloads/1.0.0/app.zip", uploaded.Headers["Location"]);
+        Assert.Equal("/updates/appup/api/downloads/1.0.0/app.zip", ReadString(uploaded, "url"));
+
+        MiddlewareResponse list = await InvokeAsync(
+            middleware,
+            "GET",
+            "/appup/api/versions",
+            pathBase: "/updates");
+        Assert.Equal(200, list.Status);
+        using JsonDocument document = JsonDocument.Parse(list.Body);
+        Assert.Equal(
+            "/updates/appup/api/downloads/1.0.0/app.zip",
+            document.RootElement[0].GetProperty("assets")[0].GetProperty("url").GetString());
+    }
+
+    [Fact]
     public async Task Endpoints_Latest_EmptyStoreReturnsNotFound()
     {
         OwnHubApiMiddleware middleware = CreateMiddleware(out _);

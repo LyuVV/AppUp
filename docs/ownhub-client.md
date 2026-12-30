@@ -87,7 +87,10 @@ using var source = new OwnHubUpdateSource(new OwnHubUpdateOptions
 
 The client stores no credentials and implements no authentication scheme. Authentication is the
 host's responsibility and is passed through the underlying `HttpClient`, whose default request
-headers apply to both metadata requests and asset downloads.
+headers apply to metadata requests and asset downloads. Requests are only sent to the origin of
+`BaseUrl`: asset URLs on another origin are skipped during metadata mapping and rejected by
+`DownloadAssetAsync`, so caller-configured `Authorization` headers are never forwarded to a
+different host.
 
 Use the optional `configureClient` callback of `AddAppUpOwnHub`:
 
@@ -126,16 +129,23 @@ The provider requests the middleware REST API under `BaseUrl`:
   versions published) or another non-success status throws `InvalidOperationException`.
 - `GetVersionChangelogAsync(version)` calls `GET /versions/{version}/changelog` and returns the
   changelog text, or `null` when the version exists without a changelog.
-- Asset `url` values are resolved relative to `BaseUrl`. Relative paths such as
-  `/appup/api/downloads/1.2.0/myapp-1.2.0-win-x64.zip` resolve against the host root; assets with
-  a missing URL or a non-HTTP(S) scheme are skipped. When an asset has no `name`, the file name is
-  derived from its URL.
+- Asset `url` values are resolved relative to `BaseUrl`. Root-relative paths such as
+  `/updates/appup/api/downloads/1.2.0/myapp-1.2.0-win-x64.zip` resolve against the host root and
+  include the request `PathBase` when the host runs the middleware behind a reverse proxy; assets
+  with a missing URL, a non-HTTP(S) scheme or a different origin than `BaseUrl` are skipped. When
+  an asset has no `name`, the file name is derived from its URL.
 - `DownloadAssetAsync` downloads through `HttpDownloader`, supporting progress reporting and
   SHA-256 verification against the `sha256` stored by the middleware. HTTP and I/O failures are
   returned as a failed `DownloadResult`; cancellation is propagated as `OperationCanceledException`.
 - Metadata requests throw `InvalidOperationException` with the HTTP status and error body on
   non-success responses; cancellation and timeouts propagate as `OperationCanceledException`. When
   used through `IUpdater`, source failures are reported as `Succeeded == false` results.
+
+`GetReleasesAsync()` and `DownloadAssetAsync()` are part of `IUpdateSource`. The OwnHub-specific
+`GetLatestReleaseAsync()` and `GetVersionChangelogAsync()` methods are declared on the concrete
+`OwnHubUpdateSource` class: when using DI through `AddAppUpOwnHub`, resolve `IUpdateSource` and cast
+it to `OwnHubUpdateSource` to call them (or construct `OwnHubUpdateSource` directly with a
+configured `HttpClient`).
 
 The middleware itself has no built-in authentication, so protect private endpoints in the host
 application as described in [ownhub-middleware.md](ownhub-middleware.md#authentication-and-authorization).

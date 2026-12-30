@@ -21,6 +21,7 @@ and register the matching package after `AddAppUp`, for example:
 - `Bitbucket` → `dotnet add package AppUp.Bitbucket`, then `services.AddAppUpBitbucket(configuration);`
 - `GitVerse` → `dotnet add package AppUp.GitVerse`, then `services.AddAppUpGitVerse(configuration);`
 - `Gitee` → `dotnet add package AppUp.Gitee`, then `services.AddAppUpGitee(configuration);`
+- `OwnHub` → `dotnet add package AppUp.OwnHub`, then `services.AddAppUpOwnHub(configuration);`
 - `Manifest` → built in; set `Source:ManifestUrl`.
 
 See [providers.md](providers.md) for configuration keys and token environment variables.
