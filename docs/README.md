@@ -15,6 +15,7 @@ repositories and CI/CD.
 | [Releases in the application repository](own-repository.md) | The application's own GitHub repository | One application per repository; simplest setup |
 | [Releases in a shared release repository](shared-release-repository.md) | A separate (possibly external) GitHub repository | Application source is private while releases are public, or one repository serves several applications. This is how [AppUp.Sample](https://github.com/LyuVV/AppUp.Sample) is set up |
 | [HTTP manifest source](manifest-source.md) | Any HTTP(S) server (GitHub Pages, CDN, static hosting) | Releases are not hosted on GitHub Releases, or you want full control over the update feed |
+| [OwnHub middleware](ownhub-middleware.md) | Local file system of an ASP.NET Core host you run | You want an embedded release API with uploads, version lists, changelogs and asset downloads |
 
 Supporting pages:
 

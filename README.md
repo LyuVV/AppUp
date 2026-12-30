@@ -20,6 +20,8 @@ or from a version manifest served over HTTP(S).
 - Download with **SHA-256 verification** and progress reporting.
 - Windows installation from a zip archive (or a single file) with optional automatic restart via a detached helper.
 - Optional token support from options or provider-specific environment variables for private repositories.
+- Optional `AppUp.OwnHubMiddleware` package: an embedded ASP.NET Core release API (uploads, version
+  lists, changelogs, downloads and a `ManifestUpdateSource`-compatible `/latest` manifest).
 - No third-party dependencies beyond the official `Microsoft.Extensions.*` packages.
 - A sample console application is maintained in the separate [AppUp.Sample](https://github.com/LyuVV/AppUp.Sample) repository.
 
@@ -31,7 +33,8 @@ dotnet add package AppUp.GitHub
 ```
 
 Choose `AppUp.GitHub`, `AppUp.GitLab`, `AppUp.Bitbucket`, `AppUp.GitVerse` or `AppUp.Gitee` for
-the provider you use; the manifest source is built into `AppUp`.
+the provider you use; the manifest source is built into `AppUp`. For hosting an update API inside
+an ASP.NET Core application, see [OwnHub middleware](https://github.com/LyuVV/AppUp/blob/main/docs/ownhub-middleware.md).
 
 ## Documentation
 
@@ -44,6 +47,7 @@ Step-by-step guides for configuring repositories, release feeds and CI/CD are in
 - [Releases in the application repository](https://github.com/LyuVV/AppUp/blob/main/docs/own-repository.md) — simplest setup: one repository holds source and releases.
 - [Releases in a shared release repository](https://github.com/LyuVV/AppUp/blob/main/docs/shared-release-repository.md) — separate/external release repository, tokens and publishing via `RELEASE_REPO_TOKEN`.
 - [HTTP manifest source](https://github.com/LyuVV/AppUp/blob/main/docs/manifest-source.md) — serving a `latest.json` manifest from GitHub Pages or any static host.
+- [OwnHub middleware](https://github.com/LyuVV/AppUp/blob/main/docs/ownhub-middleware.md) — embedded ASP.NET Core release API, storage layout, endpoints and authentication guidance.
 - [Troubleshooting](https://github.com/LyuVV/AppUp/blob/main/docs/troubleshooting.md) — 401/403/422 errors, missing assets, install and restart issues.
 
 ## Getting started

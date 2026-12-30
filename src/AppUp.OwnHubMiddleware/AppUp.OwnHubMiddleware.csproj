@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>AppUp.OwnHubMiddleware</RootNamespace>
+    <PackageId>AppUp.OwnHubMiddleware</PackageId>
+    <Description>ASP.NET Core middleware that exposes an OwnHub release API for AppUp clients.</Description>
+    <PackageTags>appup updater update-check ownhub middleware aspnetcore releases</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AppUp\AppUp.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AppUp.Tests" />
+  </ItemGroup>
+
+</Project>
