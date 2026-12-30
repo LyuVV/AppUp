@@ -57,7 +57,7 @@ internal sealed class FileSystemReleaseStore
                 continue;
             }
 
-            StoredReleaseMetadata? metadata = await ReadMetadataAsync(directory, folderName, cancellationToken).ConfigureAwait(false);
+            StoredReleaseMetadata? metadata = await ReadMetadataWithLockAsync(directory, folderName, cancellationToken).ConfigureAwait(false);
             if (metadata is not null)
             {
                 releases.Add(metadata);
@@ -78,7 +78,7 @@ internal sealed class FileSystemReleaseStore
             return null;
         }
 
-        return await ReadMetadataAsync(directory, canonicalVersion, cancellationToken).ConfigureAwait(false);
+        return await ReadMetadataWithLockAsync(directory, canonicalVersion, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<ReleaseWriteResult> CreateOrUpdateVersionAsync(
@@ -109,7 +109,7 @@ internal sealed class FileSystemReleaseStore
         try
         {
             Directory.CreateDirectory(directory);
-            StoredReleaseMetadata? existing = await ReadMetadataAsync(directory, canonicalVersion, cancellationToken).ConfigureAwait(false);
+            StoredReleaseMetadata? existing = await ReadMetadataCoreAsync(directory, canonicalVersion, cancellationToken).ConfigureAwait(false);
             var metadata = new StoredReleaseMetadata
             {
                 Version = canonicalVersion,
@@ -159,7 +159,7 @@ internal sealed class FileSystemReleaseStore
             await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                StoredReleaseMetadata? metadata = await ReadMetadataAsync(directory, canonicalVersion, cancellationToken).ConfigureAwait(false);
+                StoredReleaseMetadata? metadata = await ReadMetadataCoreAsync(directory, canonicalVersion, cancellationToken).ConfigureAwait(false);
                 if (metadata is null)
                 {
                     throw new ReleaseNotFoundException($"Version '{canonicalVersion}' does not exist.");
@@ -241,7 +241,7 @@ internal sealed class FileSystemReleaseStore
             return null;
         }
 
-        StoredReleaseMetadata? metadata = await ReadMetadataAsync(directory, canonicalVersion, cancellationToken).ConfigureAwait(false);
+        StoredReleaseMetadata? metadata = await ReadMetadataWithLockAsync(directory, canonicalVersion, cancellationToken).ConfigureAwait(false);
         if (metadata is null)
         {
             return null;
@@ -361,7 +361,23 @@ internal sealed class FileSystemReleaseStore
         return true;
     }
 
-    private async Task<StoredReleaseMetadata?> ReadMetadataAsync(
+    private async Task<StoredReleaseMetadata?> ReadMetadataWithLockAsync(
+        string directory,
+        string canonicalVersion,
+        CancellationToken cancellationToken)
+    {
+        await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await ReadMetadataCoreAsync(directory, canonicalVersion, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    private async Task<StoredReleaseMetadata?> ReadMetadataCoreAsync(
         string directory,
         string canonicalVersion,
         CancellationToken cancellationToken)
