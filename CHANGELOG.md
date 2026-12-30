@@ -2,6 +2,7 @@
 
 ### Added
 - `AppUp.OwnHubMiddleware` package: embedded ASP.NET Core release API with `AddAppUpOwnHubMiddleware` / `UseAppUpOwnHubMiddleware`, file-system storage (`release.json` per version, server-computed SHA-256 and size), REST endpoints for versions, optional changelogs, uploads, downloads and a `ReleaseManifest`-compatible `/latest`, path-traversal protection and host-managed authentication.
+- `AppUp.OwnHub` package: OwnHub middleware update source provider with `AddAppUpOwnHub`, `OwnHubUpdateSource` and `OwnHubUpdateOptions` (`BaseUrl`, `TimeoutSeconds`), supporting version listing, latest release and optional changelog retrieval, relative asset URL resolution, SHA-256-verified downloads and caller-configured `HttpClient` (including `Authorization` headers) for authentication.
 - `MaxPages` option (default `10`) on `GitHubUpdateOptions`, `GitLabUpdateOptions`, `BitbucketUpdateOptions`, `GitVerseUpdateOptions` and `GiteeUpdateOptions` to bound paginated feed requests.
 
 ### Changed

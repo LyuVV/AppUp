@@ -11,6 +11,7 @@ AppUp core contains the updater pipeline, the built-in HTTP manifest source and 
 | `AppUp.Bitbucket` | `Bitbucket` | Bitbucket Cloud tags and downloads |
 | `AppUp.GitVerse` | `GitVerse` | GitVerse Releases |
 | `AppUp.Gitee` | `Gitee` | Gitee Releases |
+| `AppUp.OwnHub` | `OwnHub` | OwnHub middleware REST API |
 
 Install the core package and only the provider packages your application needs:
 
@@ -38,16 +39,17 @@ Common source keys:
 
 | Key | Default | Description |
 |---|---|---|
-| `Kind` | `Manifest` | Provider kind, e.g. `GitHub`, `GitLab`, `Bitbucket`, `GitVerse`, `Gitee` or `Manifest`. |
+| `Kind` | `Manifest` | Provider kind, e.g. `GitHub`, `GitLab`, `Bitbucket`, `GitVerse`, `Gitee`, `OwnHub` or `Manifest`. |
 | `TimeoutSeconds` | `30` | HTTP timeout in seconds for source requests and asset downloads. |
 | `ManifestUrl` | `null` | Absolute manifest URL. Required when `Kind` is `Manifest`. |
 
 Provider packages bind their own option class from `Updater:Source` (for example
 `GitHubUpdateOptions`). The same keys can be configured in code with
-`services.AddAppUpGitHub(o => { ... })`. Every provider option class also exposes `MaxPages`
-(default `10`) to bound how many feed pages are fetched per call. Next-page links are followed
-only when they stay on the same HTTP(S) origin as the current request, so API tokens are never
-forwarded to a different host advertised in a pagination header or response body.
+`services.AddAppUpGitHub(o => { ... })`. Release-feed providers (`GitHub`, `GitLab`, `Bitbucket`,
+`GitVerse`, `Gitee`) also expose `MaxPages` (default `10`) to bound how many feed pages are fetched
+per call. Next-page links are followed only when they stay on the same HTTP(S) origin as the
+current request, so API tokens are never forwarded to a different host advertised in a pagination
+header or response body.
 
 ## GitHub Releases (`AppUp.GitHub`)
 
@@ -233,6 +235,39 @@ Behavior:
 - Draft releases are skipped; pre-release releases are skipped when `IncludePrereleases` is `false`.
 - Assets come from `assets[]` and download from `browser_download_url`. The token is sent to
   downloads only when the asset URL host matches the configured API host.
+
+## OwnHub middleware (`AppUp.OwnHub`)
+
+```json
+{
+  "Source": {
+    "Kind": "OwnHub",
+    "BaseUrl": "https://updates.example.com/appup/api",
+    "TimeoutSeconds": 30
+  }
+}
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `BaseUrl` | — | Absolute HTTP(S) URL of the OwnHub middleware API, including the route prefix. Required. |
+| `TimeoutSeconds` | `30` | HTTP timeout in seconds. |
+
+Behavior:
+
+- `GetReleasesAsync` requests `GET {BaseUrl}/versions`; `GetLatestReleaseAsync` requests
+  `GET {BaseUrl}/latest` and `GetVersionChangelogAsync` requests
+  `GET {BaseUrl}/versions/{version}/changelog`.
+- The middleware returns a single JSON list (no pagination) sorted newest Semantic Version first.
+- Asset URLs returned by `/versions` are relative and are resolved against `BaseUrl`; missing or
+  non-HTTP(S) asset URLs are skipped.
+- Downloads use the shared `HttpDownloader` pipeline with progress reporting and SHA-256
+  verification against the hash stored by the middleware.
+- The provider stores no credentials and implements no authentication scheme. Configure the named
+  HTTP client `AppUp.OwnHub` (or pass `configureClient` to `AddAppUpOwnHub`) to add an
+  `Authorization` header or other default headers; they are sent with metadata requests and asset
+  downloads. See [ownhub-client.md](ownhub-client.md) for details and
+  [ownhub-middleware.md](ownhub-middleware.md) for the server API.
 
 ## HTTP manifest (`AppUp`, built in)
 

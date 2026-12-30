@@ -294,6 +294,7 @@ internal sealed class OwnHubApiMiddleware
             result.Created ? "Created" : "Updated",
             result.Release.Version);
         context.Response.Headers.Location = BuildRoutePath(
+            context,
             $"versions/{Uri.EscapeDataString(result.Release.Version)}");
         await WriteJsonAsync(
             context,
@@ -318,7 +319,7 @@ internal sealed class OwnHubApiMiddleware
             result.Asset.Name,
             result.Asset.Size,
             version);
-        context.Response.Headers.Location = BuildDownloadPath(version, result.Asset.Name);
+        context.Response.Headers.Location = BuildDownloadPath(context, version, result.Asset.Name);
         await WriteJsonAsync(
             context,
             ToAssetResponse(context, version, result.Asset),
@@ -443,7 +444,7 @@ internal sealed class OwnHubApiMiddleware
             Size = asset.Size,
             Sha256 = asset.Sha256,
             ContentType = asset.ContentType,
-            Url = BuildDownloadPath(version, asset.Name),
+            Url = BuildDownloadPath(context, version, asset.Name),
         };
     }
 
@@ -459,19 +460,20 @@ internal sealed class OwnHubApiMiddleware
         };
     }
 
-    private string BuildRoutePath(string relativePath)
+    private string BuildRoutePath(HttpContext context, string relativePath)
     {
-        return $"{_routePrefix}/{relativePath}";
+        string pathBase = context.Request.PathBase.Value?.TrimEnd('/') ?? string.Empty;
+        return $"{pathBase}{_routePrefix}/{relativePath}";
     }
 
-    private string BuildDownloadPath(string version, string assetName)
+    private string BuildDownloadPath(HttpContext context, string version, string assetName)
     {
-        return BuildRoutePath($"downloads/{Uri.EscapeDataString(version)}/{Uri.EscapeDataString(assetName)}");
+        return BuildRoutePath(context, $"downloads/{Uri.EscapeDataString(version)}/{Uri.EscapeDataString(assetName)}");
     }
 
     private string BuildAbsoluteDownloadUrl(HttpContext context, string version, string assetName)
     {
-        string relative = BuildDownloadPath(version, assetName);
+        string relative = BuildDownloadPath(context, version, assetName);
         string scheme = context.Request.Scheme;
         string host = context.Request.Host.Value;
         if (string.IsNullOrWhiteSpace(scheme) || string.IsNullOrWhiteSpace(host))
@@ -479,8 +481,7 @@ internal sealed class OwnHubApiMiddleware
             return relative;
         }
 
-        string pathBase = context.Request.PathBase.Value?.TrimEnd('/') ?? string.Empty;
-        return $"{scheme}://{host}{pathBase}{relative}";
+        return $"{scheme}://{host}{relative}";
     }
 
     private bool TryGetRelativeSegments(PathString requestPath, out string[] segments)

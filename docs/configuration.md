@@ -5,9 +5,9 @@
 `services.AddAppUp(o => { ... })` or by constructing `Updater` manually.
 
 Version providers are separate packages (`AppUp.GitHub`, `AppUp.GitLab`, `AppUp.Bitbucket`,
-`AppUp.GitVerse`, `AppUp.Gitee`); register the provider you use in addition to `AddAppUp`. The
-built-in `Manifest` source needs no extra package. See [providers.md](providers.md) for provider
-options, endpoints and limitations.
+`AppUp.GitVerse`, `AppUp.Gitee`, `AppUp.OwnHub`); register the provider you use in addition to
+`AddAppUp`. The built-in `Manifest` source needs no extra package. See [providers.md](providers.md)
+for provider options, endpoints and limitations.
 
 ## `Updater` section
 
@@ -51,14 +51,14 @@ Core options are read from `Updater:Source` by `AppUp`:
 
 | Key | Default | Description |
 |---|---|---|
-| `Kind` | `Manifest` | Provider kind, compared case-insensitively: `Manifest` (built in) or a kind registered by a provider package such as `GitHub`, `GitLab`, `Bitbucket`, `GitVerse`, `Gitee`. Resolving an unknown or unregistered kind throws `InvalidOperationException`. |
+| `Kind` | `Manifest` | Provider kind, compared case-insensitively: `Manifest` (built in) or a kind registered by a provider package such as `GitHub`, `GitLab`, `Bitbucket`, `GitVerse`, `Gitee`, `OwnHub`. Resolving an unknown or unregistered kind throws `InvalidOperationException`. |
 | `TimeoutSeconds` | `30` | HTTP timeout for source requests and asset downloads. Provider packages also bind their own `TimeoutSeconds` from `Updater:Source`. |
 | `ManifestUrl` | `null` | Absolute URL of the JSON manifest. Required for `Manifest`. |
 
 Provider-specific keys (`Owner`, `Repository`, `Project`, `Workspace`, `Token`,
-`TokenEnvironmentVariable`, `ApiBaseAddress`, `MaxPages`, ...) belong to the provider package that
-binds them from the same `Updater:Source` section. See [providers.md](providers.md) for the full
-option tables and authentication behavior of each provider.
+`TokenEnvironmentVariable`, `ApiBaseAddress`, `MaxPages`, `BaseUrl`, ...) belong to the provider
+package that binds them from the same `Updater:Source` section. See [providers.md](providers.md)
+for the full option tables and authentication behavior of each provider.
 
 ## Changelog
 
@@ -70,19 +70,20 @@ option tables and authentication behavior of each provider.
 - `TagPrefix`, `IncludePrereleases` and source failures follow the same rules as
   `CheckForUpdatesAsync()`. `ChangelogEntry.Notes` is the raw release body/notes; use
   `ChangelogFormatter.ToPlainText()` to strip common Markdown markers for plain dialogs.
-- Release-based providers (GitHub, GitLab, GitVerse, Gitee) use the same release list as update
-  checks. Bitbucket Cloud uses repository tags. For the manifest source, intermediate versions
+- Release-based providers (GitHub, GitLab, GitVerse, Gitee, OwnHub) use the same release list as
+  update checks. Bitbucket Cloud uses repository tags. For the manifest source, intermediate versions
   require the optional multi-version `releases` list described in
   [manifest-source.md](manifest-source.md).
 
 ## Provider behavior
 
-Each release provider fetches its feed page by page up to the configured `MaxPages` limit
-(default `10`) and stops early when the API reports no next page. Release feeds request 20 items
-per page (Bitbucket Cloud: 20 tags and 100 downloads per page). Providers skip drafts/upcoming
-releases. Releases are ordered by Semantic Version, not by publication date. See
-[providers.md](providers.md) for endpoints, authentication headers, option names and
-provider-specific limitations.
+Each release-feed provider (GitHub, GitLab, Bitbucket Cloud, GitVerse, Gitee) fetches its feed page
+by page up to the configured `MaxPages` limit (default `10`) and stops early when the API reports no
+next page. Release feeds request 20 items per page (Bitbucket Cloud: 20 tags and 100 downloads per
+page). Providers skip drafts/upcoming releases. Releases are ordered by Semantic Version, not by
+publication date. The OwnHub source requests the middleware's single `/versions` list (no
+pagination). See [providers.md](providers.md) for endpoints, authentication headers, option names
+and provider-specific limitations.
 
 ## Versioning and tag rules
 

@@ -2,8 +2,9 @@
 
 AppUp is a .NET library that checks for a newer version of an application, downloads the matching
 archive and installs it. Versions are read from **GitHub Releases** (separate `AppUp.GitHub`
-package), **GitLab**, **Bitbucket Cloud**, **GitVerse**, **Gitee** (each in its own provider
-package) or from an **HTTP version manifest** built into the core `AppUp` package.
+package), **GitLab**, **Bitbucket Cloud**, **GitVerse**, **Gitee**, an **OwnHub middleware** API
+(`AppUp.OwnHub`) — each provider in its own package — or from an **HTTP version manifest** built
+into the core `AppUp` package.
 
 This folder contains step-by-step guides for configuring application repositories, release
 repositories and CI/CD.
@@ -16,6 +17,7 @@ repositories and CI/CD.
 | [Releases in a shared release repository](shared-release-repository.md) | A separate (possibly external) GitHub repository | Application source is private while releases are public, or one repository serves several applications. This is how [AppUp.Sample](https://github.com/LyuVV/AppUp.Sample) is set up |
 | [HTTP manifest source](manifest-source.md) | Any HTTP(S) server (GitHub Pages, CDN, static hosting) | Releases are not hosted on GitHub Releases, or you want full control over the update feed |
 | [OwnHub middleware](ownhub-middleware.md) | Local file system of an ASP.NET Core host you run | You want an embedded release API with uploads, version lists, changelogs and asset downloads |
+| [OwnHub client](ownhub-client.md) | An OwnHub middleware host | You host the release API with `AppUp.OwnHubMiddleware` and want the typed `AppUp.OwnHub` provider |
 
 Supporting pages:
 
@@ -48,8 +50,8 @@ helper script scheduled by the application (the sample uses the second approach 
 - .NET 8.0 or later to use the library; the sample targets .NET 10.0.
 - Windows for the built-in installer and RID auto-detection (`win-x64`, `win-x86`, `win-arm64`,
   `win-arm`). On other platforms `Rid` resolves to an empty string.
-- A GitHub repository with Releases (with `AppUp.GitHub`), another supported release host, or any
-  HTTPS host for a manifest.
+- A GitHub repository with Releases (with `AppUp.GitHub`), another supported release host, an
+  OwnHub middleware host (with `AppUp.OwnHub`), or any HTTPS host for a manifest.
 
 ## Quick start
 

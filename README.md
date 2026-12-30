@@ -6,12 +6,12 @@
 ![AppUp icon](icon.png)
 
 A .NET library for checking whether an application update is available, downloading it and installing it.
-Updates are read from pluggable release providers (GitHub, GitLab, Bitbucket Cloud, GitVerse, Gitee)
-or from a version manifest served over HTTP(S).
+Updates are read from pluggable release providers (GitHub, GitLab, Bitbucket Cloud, GitVerse, Gitee,
+OwnHub middleware) or from a version manifest served over HTTP(S).
 
 ## Features
 
-- Pluggable version sources: **GitHub Releases**, **GitLab Releases**, **Bitbucket Cloud** tags/downloads, **GitVerse Releases**, **Gitee Releases** (each in its own package) and built-in **URL version manifests**.
+- Pluggable version sources: **GitHub Releases**, **GitLab Releases**, **Bitbucket Cloud** tags/downloads, **GitVerse Releases**, **Gitee Releases**, **OwnHub middleware** (each in its own package) and built-in **URL version manifests**.
 - Changelog between the installed and the latest version via `GetChangelogAsync`, with a dependency-free plain-text formatter for simple dialogs.
 - Strict Semantic Versioning 2.0.0 comparison (supports `v`/`V` tag prefixes, pre-releases and build metadata).
 - Shared-repository support: releases are filtered by an application-specific **tag prefix**
@@ -22,6 +22,9 @@ or from a version manifest served over HTTP(S).
 - Optional token support from options or provider-specific environment variables for private repositories.
 - Optional `AppUp.OwnHubMiddleware` package: an embedded ASP.NET Core release API (uploads, version
   lists, changelogs, downloads and a `ManifestUpdateSource`-compatible `/latest` manifest).
+- Optional `AppUp.OwnHub` package: client provider for the OwnHub middleware API (versions, latest
+  release, optional changelogs, SHA-256-verified downloads and caller-configured `HttpClient` for
+  authentication).
 - No third-party dependencies beyond the official `Microsoft.Extensions.*` packages.
 - A sample console application is maintained in the separate [AppUp.Sample](https://github.com/LyuVV/AppUp.Sample) repository.
 
@@ -32,9 +35,10 @@ dotnet add package AppUp
 dotnet add package AppUp.GitHub
 ```
 
-Choose `AppUp.GitHub`, `AppUp.GitLab`, `AppUp.Bitbucket`, `AppUp.GitVerse` or `AppUp.Gitee` for
-the provider you use; the manifest source is built into `AppUp`. For hosting an update API inside
-an ASP.NET Core application, see [OwnHub middleware](https://github.com/LyuVV/AppUp/blob/main/docs/ownhub-middleware.md).
+Choose `AppUp.GitHub`, `AppUp.GitLab`, `AppUp.Bitbucket`, `AppUp.GitVerse`, `AppUp.Gitee` or
+`AppUp.OwnHub` for the provider you use; the manifest source is built into `AppUp`. For hosting an
+update API inside an ASP.NET Core application, see [OwnHub middleware](https://github.com/LyuVV/AppUp/blob/main/docs/ownhub-middleware.md)
+and the matching [OwnHub client](https://github.com/LyuVV/AppUp/blob/main/docs/ownhub-client.md).
 
 ## Documentation
 
@@ -48,6 +52,7 @@ Step-by-step guides for configuring repositories, release feeds and CI/CD are in
 - [Releases in a shared release repository](https://github.com/LyuVV/AppUp/blob/main/docs/shared-release-repository.md) — separate/external release repository, tokens and publishing via `RELEASE_REPO_TOKEN`.
 - [HTTP manifest source](https://github.com/LyuVV/AppUp/blob/main/docs/manifest-source.md) — serving a `latest.json` manifest from GitHub Pages or any static host.
 - [OwnHub middleware](https://github.com/LyuVV/AppUp/blob/main/docs/ownhub-middleware.md) — embedded ASP.NET Core release API, storage layout, endpoints and authentication guidance.
+- [OwnHub client](https://github.com/LyuVV/AppUp/blob/main/docs/ownhub-client.md) — `AppUp.OwnHub` provider options, middleware URL configuration and caller-configured `HttpClient` authentication.
 - [Troubleshooting](https://github.com/LyuVV/AppUp/blob/main/docs/troubleshooting.md) — 401/403/422 errors, missing assets, install and restart issues.
 
 ## Getting started
@@ -99,8 +104,8 @@ A code-first overload is also available: `services.AddAppUp(o => { ... })` combi
 `services.AddAppUpGitHub(github => { ... })`. Other providers follow the same
 `AddAppUp<Provider>(...)` pattern.
 
-`Source:Kind` selects the registered provider (`GitHub`, `GitLab`, `Bitbucket`, `GitVerse`, `Gitee`
-or built-in `Manifest`).
+`Source:Kind` selects the registered provider (`GitHub`, `GitLab`, `Bitbucket`, `GitVerse`, `Gitee`,
+`OwnHub` or built-in `Manifest`).
 
 ### Checking for updates
 

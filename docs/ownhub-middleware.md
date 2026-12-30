@@ -129,9 +129,10 @@ return `404`, and unsupported methods return `405` with an `Allow` header.
 | `GET` | `/latest` | Return a `ReleaseManifest` compatible with `ManifestUpdateSource`; `404` when no versions exist. |
 
 Asset entries in version responses include a relative `url` such as
-`/appup/api/downloads/1.2.0/myapp-1.2.0-win-x64.zip`. In `/latest`, asset URLs are absolute for the
-current request (`scheme://host` plus `RoutePrefix`), because `ManifestUpdateSource` requires
-absolute URLs.
+`/appup/api/downloads/1.2.0/myapp-1.2.0-win-x64.zip` (prefixed with the request `PathBase` when
+the host sets one). `Location` headers use the same path. In `/latest`, asset URLs are absolute for
+the current request (`scheme://host` plus `PathBase` and `RoutePrefix`), because
+`ManifestUpdateSource` requires absolute URLs.
 
 `GET /latest` returns the newest version in the top-level manifest fields and also includes a
 `releases` array with every version, newest first. That allows `ManifestUpdateSource` and
@@ -153,6 +154,25 @@ absolute URLs.
 The manifest response is generated from the incoming request's scheme and host. When the host runs
 behind a reverse proxy, configure ASP.NET Core forwarded headers so those values match the public
 URL.
+
+## Client library
+
+Use the separate `AppUp.OwnHub` package to consume this API with the typed provider instead of the
+`Manifest` source. It maps `/versions`, `/latest` and `/versions/{version}/changelog` to AppUp
+releases and verifies downloaded assets with the stored SHA-256 hash:
+
+```csharp
+using AppUp;
+using AppUp.OwnHub;
+
+services.AddAppUp(configuration);
+services.AddAppUpOwnHub(configuration);
+```
+
+Set `Updater:Source:Kind` to `OwnHub` and `Updater:Source:BaseUrl` to the middleware base URL, for
+example `https://updates.example.com/appup/api`. Authentication is configured on the underlying
+`HttpClient` by the caller. See [ownhub-client.md](ownhub-client.md) for options, client
+configuration and authentication examples.
 
 ## Publishing releases
 

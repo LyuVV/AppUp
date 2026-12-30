@@ -45,7 +45,8 @@ jobs:
             'src/AppUp.Bitbucket/AppUp.Bitbucket.csproj',
             'src/AppUp.GitVerse/AppUp.GitVerse.csproj',
             'src/AppUp.Gitee/AppUp.Gitee.csproj',
-            'src/AppUp.OwnHubMiddleware/AppUp.OwnHubMiddleware.csproj'
+            'src/AppUp.OwnHubMiddleware/AppUp.OwnHubMiddleware.csproj',
+            'src/AppUp.OwnHub/AppUp.OwnHub.csproj'
           )
           $version = '${{ steps.version.outputs.version }}'
           foreach ($project in $projects) {
