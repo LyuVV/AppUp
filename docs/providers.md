@@ -44,7 +44,8 @@ Common source keys:
 
 Provider packages bind their own option class from `Updater:Source` (for example
 `GitHubUpdateOptions`). The same keys can be configured in code with
-`services.AddAppUpGitHub(o => { ... })`.
+`services.AddAppUpGitHub(o => { ... })`. Every provider option class also exposes `MaxPages`
+(default `10`) to bound how many feed pages are fetched per call.
 
 ## GitHub Releases (`AppUp.GitHub`)
 
@@ -55,7 +56,8 @@ Provider packages bind their own option class from `Updater:Source` (for example
     "Owner": "octocat",
     "Repository": "MyApp",
     "TokenEnvironmentVariable": "APPUP_GITHUB_TOKEN",
-    "TimeoutSeconds": 30
+    "TimeoutSeconds": 30,
+    "MaxPages": 10
   }
 }
 ```
@@ -68,11 +70,14 @@ Provider packages bind their own option class from `Updater:Source` (for example
 | `TokenEnvironmentVariable` | `GITHUB_TOKEN` | Environment variable read when `Token` is empty. Use an application-specific variable such as `APPUP_GITHUB_TOKEN` to avoid unrelated shell tokens. |
 | `TimeoutSeconds` | `30` | HTTP timeout in seconds. |
 | `ApiBaseAddress` | `https://api.github.com` | Alternative API base address (GitHub Enterprise or tests). |
+| `MaxPages` | `10` | Maximum number of release pages fetched per call. Values below 1 are treated as 1. |
 
 Behavior:
 
-- Requests `GET {ApiBaseAddress}/repos/{Owner}/{Repository}/releases?per_page=20`; only the first
-  20 releases returned by the API are visible (no pagination).
+- Requests `GET {ApiBaseAddress}/repos/{Owner}/{Repository}/releases?per_page=20` and follows the
+  `Link` header (`rel="next"`) until the last page or `MaxPages` pages are fetched. If `Link` has
+  no next entry, a non-empty `X-Next-Page` header is used as a fallback. Results from all pages
+  are merged and sorted together.
 - Draft releases are skipped; pre-release releases are skipped when `IncludePrereleases` is
   `false`.
 - Requests use `Authorization: Bearer <token>` when a token is available, including private
@@ -86,7 +91,8 @@ Behavior:
     "Kind": "GitLab",
     "Project": "group/project",
     "TokenEnvironmentVariable": "APPUP_GITLAB_TOKEN",
-    "TimeoutSeconds": 30
+    "TimeoutSeconds": 30,
+    "MaxPages": 10
   }
 }
 ```
@@ -98,11 +104,14 @@ Behavior:
 | `TokenEnvironmentVariable` | `GITLAB_TOKEN` | Environment variable read when `Token` is empty. |
 | `TimeoutSeconds` | `30` | HTTP timeout in seconds. |
 | `ApiBaseAddress` | `https://gitlab.com/api/v4` | GitLab API base address (self-managed GitLab or tests). |
+| `MaxPages` | `10` | Maximum number of release pages fetched per call. Values below 1 are treated as 1. |
 
 Behavior:
 
-- Requests `GET {ApiBaseAddress}/projects/{url-encoded Project}/releases?per_page=20`; only the
-  first 20 releases are visible.
+- Requests `GET {ApiBaseAddress}/projects/{url-encoded Project}/releases?per_page=20` and
+  paginates using the `Link` header (`rel="next"`) or, when no next link is present, the
+  `X-Next-Page` header (adding or replacing the `page` query parameter). Stops at the last page or
+  after `MaxPages` pages.
 - Sends the token as the `PRIVATE-TOKEN` header when available.
 - Upcoming releases are skipped. Pre-release status is inferred from the SemVer tag (`HasPreRelease`).
 - Release assets come from `assets.links[]`; `direct_asset_url` is preferred over `url` when
@@ -119,7 +128,8 @@ Behavior:
     "Workspace": "my-workspace",
     "Repository": "my-repo",
     "TokenEnvironmentVariable": "APPUP_BITBUCKET_TOKEN",
-    "TimeoutSeconds": 30
+    "TimeoutSeconds": 30,
+    "MaxPages": 10
   }
 }
 ```
@@ -133,13 +143,15 @@ Behavior:
 | `TokenEnvironmentVariable` | `BITBUCKET_TOKEN` | Environment variable read when `Token` is empty. |
 | `TimeoutSeconds` | `30` | HTTP timeout in seconds. |
 | `ApiBaseAddress` | `https://api.bitbucket.org/2.0` | Bitbucket API base address (tests). |
+| `MaxPages` | `10` | Maximum number of pages fetched for each feed (tags and downloads). Values below 1 are treated as 1. |
 
 Behavior and limitations:
 
 - **Bitbucket Cloud only.** Bitbucket Server/Data Center is not supported.
 - Bitbucket Cloud has no Releases API. Repository **tags** are exposed as AppUp releases
   (`GET .../refs/tags?pagelen=20`) and repository **Downloads** are exposed as assets
-  (`GET .../downloads?pagelen=100`). Only the first page of each endpoint is read.
+  (`GET .../downloads?pagelen=100`). Both feeds follow the `next` URL returned in each response
+  body until there is no next page or `MaxPages` pages are fetched.
 - Downloads do not carry version metadata, so every tag receives the same current download list.
   Prefer using a separate repository or stable filenames when using `DownloadAsync(version)` with an
   older tag; update checks always target the latest tag.
@@ -156,7 +168,8 @@ Behavior and limitations:
     "Owner": "my-org",
     "Repository": "MyApp",
     "TokenEnvironmentVariable": "APPUP_GITVERSE_TOKEN",
-    "TimeoutSeconds": 30
+    "TimeoutSeconds": 30,
+    "MaxPages": 10
   }
 }
 ```
@@ -169,10 +182,13 @@ Behavior and limitations:
 | `TokenEnvironmentVariable` | `GITVERSE_TOKEN` | Environment variable read when `Token` is empty. |
 | `TimeoutSeconds` | `30` | HTTP timeout in seconds. |
 | `ApiBaseAddress` | `https://api.gitverse.ru` | GitVerse API base address (tests). |
+| `MaxPages` | `10` | Maximum number of release pages fetched per call. Values below 1 are treated as 1. |
 
 Behavior:
 
-- Requests `GET {ApiBaseAddress}/repos/{Owner}/{Repository}/releases?per_page=20`.
+- Requests `GET {ApiBaseAddress}/repos/{Owner}/{Repository}/releases?per_page=20` and follows the
+  `Link` header (`rel="next"`), falling back to `X-Next-Page`, until the last page or `MaxPages`
+  pages are fetched.
 - Sends `Authorization: Bearer <token>` and
   `Accept: application/vnd.gitverse.object+json;version=1`. The GitVerse API requires a token
   even to read public data.
@@ -189,7 +205,8 @@ Behavior:
     "Owner": "my-org",
     "Repository": "MyApp",
     "TokenEnvironmentVariable": "APPUP_GITEE_TOKEN",
-    "TimeoutSeconds": 30
+    "TimeoutSeconds": 30,
+    "MaxPages": 10
   }
 }
 ```
@@ -202,11 +219,14 @@ Behavior:
 | `TokenEnvironmentVariable` | `GITEE_TOKEN` | Environment variable read when `Token` is empty. |
 | `TimeoutSeconds` | `30` | HTTP timeout in seconds. |
 | `ApiBaseAddress` | `https://gitee.com/api/v5` | Gitee API base address (tests). |
+| `MaxPages` | `10` | Maximum number of release pages fetched per call. Values below 1 are treated as 1. |
 
 Behavior:
 
-- Requests `GET {ApiBaseAddress}/repos/{Owner}/{Repository}/releases?per_page=20&direction=desc`;
-  only the first 20 releases are visible.
+- Requests `GET {ApiBaseAddress}/repos/{Owner}/{Repository}/releases?per_page=20&direction=desc`
+  and follows the `Link` header (`rel="next"`), falling back to `X-Next-Page` (adding or replacing
+  the `page` query parameter while keeping `per_page` and `direction`), until the last page or
+  `MaxPages` pages are fetched.
 - Sends the token as `Authorization: token <token>` when available.
 - Draft releases are skipped; pre-release releases are skipped when `IncludePrereleases` is `false`.
 - Assets come from `assets[]` and download from `browser_download_url`. The token is sent to

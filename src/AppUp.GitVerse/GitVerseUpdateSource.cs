@@ -57,37 +57,55 @@ public sealed class GitVerseUpdateSource : IUpdateSource
     /// <inheritdoc />
     public async Task<IReadOnlyList<ReleaseInfo>> GetReleasesAsync(CancellationToken cancellationToken = default)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, _releasesUrl);
-        request.Headers.TryAddWithoutValidation("Accept", ApiAcceptHeader);
-        AddAuthorization(request);
-
-        using HttpResponseMessage response = await _httpClient
-            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (!response.IsSuccessStatusCode)
+        List<GitVerseReleaseDto> dtoList = [];
+        Uri? nextUrl = _releasesUrl;
+        int maxPages = Math.Max(1, _options.MaxPages);
+        int pageCount = 0;
+        while (nextUrl is not null && pageCount < maxPages)
         {
-            string body = await HttpDownloader.ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
-            throw new InvalidOperationException(
-                $"GitVerse Releases request failed with status {(int)response.StatusCode} ({response.ReasonPhrase ?? "unknown"}). {body}");
+            pageCount++;
+            using var request = new HttpRequestMessage(HttpMethod.Get, nextUrl);
+            request.Headers.TryAddWithoutValidation("Accept", ApiAcceptHeader);
+            AddAuthorization(request);
+
+            using HttpResponseMessage response = await _httpClient
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                string body = await HttpDownloader.ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
+                throw new InvalidOperationException(
+                    $"GitVerse Releases request failed with status {(int)response.StatusCode} ({response.ReasonPhrase ?? "unknown"}). {body}");
+            }
+
+            nextUrl = HttpDownloader.GetNextPageUrl(response, nextUrl);
+
+            await using Stream stream = await response
+                .Content
+                .ReadAsStreamAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            List<GitVerseReleaseDto>? pageReleases = await JsonSerializer
+                .DeserializeAsync<List<GitVerseReleaseDto>>(stream, JsonOptions, cancellationToken)
+                .ConfigureAwait(false);
+            if (pageReleases is not null)
+            {
+                dtoList.AddRange(pageReleases);
+            }
         }
 
-        await using Stream stream = await response
-            .Content
-            .ReadAsStreamAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        List<GitVerseReleaseDto>? dtoList = await JsonSerializer
-            .DeserializeAsync<List<GitVerseReleaseDto>>(stream, JsonOptions, cancellationToken)
-            .ConfigureAwait(false);
-
-        List<ReleaseInfo> releases = dtoList?
+        List<ReleaseInfo> releases = dtoList
             .Where(dto => !dto.Draft && !string.IsNullOrWhiteSpace(dto.TagName))
             .OrderByDescending(dto => dto.PublishedAt ?? dto.CreatedAt)
             .Select(dto => dto.ToModel())
-            .ToList() ?? [];
+            .ToList();
 
-        _logger.LogDebug("Fetched {Count} releases from {Url}.", releases.Count, _releasesUrl);
+        _logger.LogDebug(
+            "Fetched {Count} releases from {Url} across {Pages} page(s).",
+            releases.Count,
+            _releasesUrl,
+            pageCount);
         return releases;
     }
 

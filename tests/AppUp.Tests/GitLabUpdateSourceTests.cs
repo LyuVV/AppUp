@@ -275,4 +275,74 @@ public sealed class GitLabUpdateSourceTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.GetReleasesAsync(cts.Token));
     }
+
+    [Fact]
+    public async Task GetReleases_PaginatesViaXNextPageHeader()
+    {
+        var requestedUris = new List<Uri>();
+        var tokens = new List<string?>();
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            requestedUris.Add(request.RequestUri!);
+            tokens.Add(request.Headers.TryGetValues("PRIVATE-TOKEN", out IEnumerable<string>? values)
+                ? values.Single()
+                : null);
+            bool isSecondPage = request.RequestUri!.Query.Contains("&page=2", StringComparison.Ordinal);
+            string json = isSecondPage
+                ? """[{ "tag_name": "v2.0.0", "released_at": "2026-03-01T00:00:00Z" }]"""
+                : """[{ "tag_name": "v1.0.0", "released_at": "2026-01-01T00:00:00Z" }]""";
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            };
+            if (!isSecondPage)
+            {
+                response.Headers.TryAddWithoutValidation("X-Next-Page", "2");
+            }
+
+            return response;
+        });
+
+        var options = CreateOptions();
+        options.Token = "secret-token";
+        var source = CreateSource(options, CreateClient(handler));
+
+        IReadOnlyList<ReleaseInfo> releases = await source.GetReleasesAsync();
+
+        Assert.Equal(["v2.0.0", "v1.0.0"], releases.Select(release => release.TagName));
+        Assert.Equal(2, requestedUris.Count);
+        Assert.Contains("per_page=20", requestedUris[1].Query, StringComparison.Ordinal);
+        Assert.Contains("page=2", requestedUris[1].Query, StringComparison.Ordinal);
+        Assert.All(tokens, token => Assert.Equal("secret-token", token));
+    }
+
+    [Fact]
+    public async Task GetReleases_PaginatesViaLinkHeaderAndRespectsMaxPages()
+    {
+        int requestCount = 0;
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            requestCount++;
+            string json = requestCount == 1
+                ? """[{ "tag_name": "v1.0.0", "released_at": "2026-01-01T00:00:00Z" }]"""
+                : """[{ "tag_name": "v2.0.0", "released_at": "2026-03-01T00:00:00Z" }]""";
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            };
+            response.Headers.TryAddWithoutValidation(
+                "Link",
+                "<https://gitlab.test/api/v4/projects/group%2Fproject/releases?per_page=20&page=2>; rel=\"next\"");
+            return response;
+        });
+
+        var options = CreateOptions();
+        options.MaxPages = 2;
+        var source = CreateSource(options, CreateClient(handler));
+
+        IReadOnlyList<ReleaseInfo> releases = await source.GetReleasesAsync();
+
+        Assert.Equal(["v2.0.0", "v1.0.0"], releases.Select(release => release.TagName));
+        Assert.Equal(2, requestCount);
+    }
 }

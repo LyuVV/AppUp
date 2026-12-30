@@ -154,30 +154,62 @@ public sealed class BitbucketUpdateSource : IUpdateSource
         string resourceName,
         CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        AddAuthorization(request);
-
-        using HttpResponseMessage response = await _httpClient
-            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (!response.IsSuccessStatusCode)
+        List<T> values = [];
+        Uri? nextUrl = url;
+        int maxPages = Math.Max(1, _options.MaxPages);
+        int pageCount = 0;
+        while (nextUrl is not null && pageCount < maxPages)
         {
-            string body = await HttpDownloader.ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
-            throw new InvalidOperationException(
-                $"Bitbucket {resourceName} request failed with status {(int)response.StatusCode} ({response.ReasonPhrase ?? "unknown"}). {body}");
+            pageCount++;
+            using var request = new HttpRequestMessage(HttpMethod.Get, nextUrl);
+            AddAuthorization(request);
+
+            using HttpResponseMessage response = await _httpClient
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                string body = await HttpDownloader.ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
+                throw new InvalidOperationException(
+                    $"Bitbucket {resourceName} request failed with status {(int)response.StatusCode} ({response.ReasonPhrase ?? "unknown"}). {body}");
+            }
+
+            await using Stream stream = await response
+                .Content
+                .ReadAsStreamAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            BitbucketPaginatedDto<T>? page = await JsonSerializer
+                .DeserializeAsync<BitbucketPaginatedDto<T>>(stream, JsonOptions, cancellationToken)
+                .ConfigureAwait(false);
+            if (page?.Values is { } pageValues)
+            {
+                values.AddRange(pageValues);
+            }
+
+            nextUrl = ResolveNextPageUrl(page?.Next, nextUrl);
         }
 
-        await using Stream stream = await response
-            .Content
-            .ReadAsStreamAsync(cancellationToken)
-            .ConfigureAwait(false);
+        _logger.LogDebug(
+            "Fetched {Count} {Resource} value(s) from {Url} across {Pages} page(s).",
+            values.Count,
+            resourceName,
+            url,
+            pageCount);
+        return values;
+    }
 
-        BitbucketPaginatedDto<T>? page = await JsonSerializer
-            .DeserializeAsync<BitbucketPaginatedDto<T>>(stream, JsonOptions, cancellationToken)
-            .ConfigureAwait(false);
+    private static Uri? ResolveNextPageUrl(string? next, Uri currentUrl)
+    {
+        if (string.IsNullOrWhiteSpace(next))
+        {
+            return null;
+        }
 
-        return page?.Values ?? [];
+        return Uri.TryCreate(currentUrl, next, out Uri? nextUrl) && nextUrl != currentUrl
+            ? nextUrl
+            : null;
     }
 
     private string ResolveDownloadUrl(BitbucketDownloadDto download)

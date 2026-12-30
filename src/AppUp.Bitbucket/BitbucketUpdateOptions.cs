@@ -26,4 +26,7 @@ public sealed class BitbucketUpdateOptions
 
     /// <summary>Alternative Bitbucket API base address (tests). Defaults to https://api.bitbucket.org/2.0.</summary>
     public Uri? ApiBaseAddress { get; set; }
+
+    /// <summary>Maximum number of pages requested for each tags and downloads feed. Values below 1 are treated as 1. Defaults to 10.</summary>
+    public int MaxPages { get; set; } = 10;
 }

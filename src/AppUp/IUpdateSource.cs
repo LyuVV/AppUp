@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -178,5 +179,150 @@ public static class HttpDownloader
         const int maxLength = 500;
         string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         return body.Length <= maxLength ? body : body[..maxLength] + "...";
+    }
+
+    /// <summary>
+    /// Returns the next page URL advertised by the response, using the <c>Link</c> header with
+    /// <c>rel="next"</c> first and the GitLab-style <c>X-Next-Page</c> header as a fallback.
+    /// Returns <see langword="null"/> when the response has no next page.
+    /// </summary>
+    /// <param name="response">The HTTP response whose headers are inspected.</param>
+    /// <param name="currentUrl">
+    /// The URL of the request that produced <paramref name="response"/>, used to resolve relative
+    /// links and to build the URL for <c>X-Next-Page</c>. When omitted, the response's request
+    /// message URL is used.
+    /// </param>
+    public static Uri? GetNextPageUrl(HttpResponseMessage response, Uri? currentUrl = null)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+
+        currentUrl ??= response.RequestMessage?.RequestUri;
+        if (response.Headers.TryGetValues("Link", out IEnumerable<string>? linkValues) && linkValues is not null)
+        {
+            foreach (string header in linkValues)
+            {
+                foreach ((string target, string rel) in ParseLinkHeader(header))
+                {
+                    if (!rel.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                        .Contains("next", StringComparer.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (Uri.TryCreate(currentUrl, target, out Uri? nextUrl))
+                    {
+                        return nextUrl;
+                    }
+                }
+            }
+        }
+
+        if (response.Headers.TryGetValues("X-Next-Page", out IEnumerable<string>? nextPageValues)
+            && nextPageValues is not null)
+        {
+            string? rawNextPage = nextPageValues.FirstOrDefault();
+            if (currentUrl is not null
+                && int.TryParse(rawNextPage, NumberStyles.Integer, CultureInfo.InvariantCulture, out int nextPage)
+                && nextPage > 0)
+            {
+                return WithPageQuery(currentUrl, nextPage);
+            }
+        }
+
+        return null;
+    }
+
+    private static List<(string Target, string Rel)> ParseLinkHeader(string header)
+    {
+        var links = new List<(string Target, string Rel)>();
+        int index = 0;
+        while (index < header.Length)
+        {
+            int open = header.IndexOf('<', index);
+            if (open < 0)
+            {
+                break;
+            }
+
+            int close = header.IndexOf('>', open + 1);
+            if (close < 0)
+            {
+                break;
+            }
+
+            string target = header[(open + 1)..close].Trim();
+            int cursor = close + 1;
+            bool inQuotes = false;
+            while (cursor < header.Length)
+            {
+                char character = header[cursor];
+                if (character == '"')
+                {
+                    inQuotes = !inQuotes;
+                }
+                else if (character == ',' && !inQuotes)
+                {
+                    break;
+                }
+
+                cursor++;
+            }
+
+            string parameters = header[(close + 1)..cursor];
+            string? rel = ExtractRel(parameters);
+            if (!string.IsNullOrWhiteSpace(target) && !string.IsNullOrWhiteSpace(rel))
+            {
+                links.Add((target, rel));
+            }
+
+            index = cursor + 1;
+        }
+
+        return links;
+    }
+
+    private static string? ExtractRel(string parameters)
+    {
+        foreach (string parameter in parameters.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string trimmed = parameter.Trim();
+            int equals = trimmed.IndexOf('=');
+            if (equals <= 0)
+            {
+                continue;
+            }
+
+            string name = trimmed[..equals].Trim();
+            if (!string.Equals(name, "rel", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string value = trimmed[(equals + 1)..].Trim();
+            if (value.Length >= 2 && value[0] == '"' && value[^1] == '"')
+            {
+                value = value[1..^1];
+            }
+
+            return value;
+        }
+
+        return null;
+    }
+
+    private static Uri WithPageQuery(Uri uri, int page)
+    {
+        string query = uri.Query.TrimStart('?');
+        var parts = query
+            .Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(part => !string.Equals(part.Split('=', 2)[0], "page", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        parts.Add($"page={page.ToString(CultureInfo.InvariantCulture)}");
+
+        var builder = new UriBuilder(uri)
+        {
+            Query = string.Join('&', parts),
+        };
+        return builder.Uri;
     }
 }

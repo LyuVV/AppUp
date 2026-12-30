@@ -56,40 +56,58 @@ public sealed class GitHubUpdateSource : IUpdateSource
     /// <inheritdoc />
     public async Task<IReadOnlyList<ReleaseInfo>> GetReleasesAsync(CancellationToken cancellationToken = default)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, _releasesUrl);
-        string? token = ResolveToken();
-        if (!string.IsNullOrWhiteSpace(token))
+        List<GitHubReleaseDto> dtoList = [];
+        Uri? nextUrl = _releasesUrl;
+        int maxPages = Math.Max(1, _options.MaxPages);
+        int pageCount = 0;
+        while (nextUrl is not null && pageCount < maxPages)
         {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            pageCount++;
+            using var request = new HttpRequestMessage(HttpMethod.Get, nextUrl);
+            string? token = ResolveToken();
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            }
+
+            using HttpResponseMessage response = await _httpClient
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                string body = await HttpDownloader.ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
+                throw new InvalidOperationException(
+                    $"GitHub Releases request failed with status {(int)response.StatusCode} ({response.ReasonPhrase ?? "unknown"}). {body}");
+            }
+
+            nextUrl = HttpDownloader.GetNextPageUrl(response, nextUrl);
+
+            await using Stream stream = await response
+                .Content
+                .ReadAsStreamAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            List<GitHubReleaseDto>? pageReleases = await JsonSerializer
+                .DeserializeAsync<List<GitHubReleaseDto>>(stream, JsonOptions, cancellationToken)
+                .ConfigureAwait(false);
+            if (pageReleases is not null)
+            {
+                dtoList.AddRange(pageReleases);
+            }
         }
 
-        using HttpResponseMessage response = await _httpClient
-            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            string body = await HttpDownloader.ReadBodyAsync(response, cancellationToken).ConfigureAwait(false);
-            throw new InvalidOperationException(
-                $"GitHub Releases request failed with status {(int)response.StatusCode} ({response.ReasonPhrase ?? "unknown"}). {body}");
-        }
-
-        await using Stream stream = await response
-            .Content
-            .ReadAsStreamAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        List<GitHubReleaseDto>? dtoList = await JsonSerializer
-            .DeserializeAsync<List<GitHubReleaseDto>>(stream, JsonOptions, cancellationToken)
-            .ConfigureAwait(false);
-
-        List<ReleaseInfo> releases = dtoList?
+        List<ReleaseInfo> releases = dtoList
             .Where(dto => !dto.Draft && !string.IsNullOrWhiteSpace(dto.TagName))
             .OrderByDescending(dto => dto.PublishedAt)
             .Select(dto => dto.ToModel())
-            .ToList() ?? [];
+            .ToList();
 
-        _logger.LogDebug("Fetched {Count} releases from {Url}.", releases.Count, _releasesUrl);
+        _logger.LogDebug(
+            "Fetched {Count} releases from {Url} across {Pages} page(s).",
+            releases.Count,
+            _releasesUrl,
+            pageCount);
         return releases;
     }
 

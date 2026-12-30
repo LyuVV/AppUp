@@ -20,4 +20,7 @@ public sealed class GiteeUpdateOptions
 
     /// <summary>Alternative Gitee API base address (tests). Defaults to https://gitee.com/api/v5.</summary>
     public Uri? ApiBaseAddress { get; set; }
+
+    /// <summary>Maximum number of release pages requested per call. Values below 1 are treated as 1. Defaults to 10.</summary>
+    public int MaxPages { get; set; } = 10;
 }
