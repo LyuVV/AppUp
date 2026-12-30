@@ -2,6 +2,10 @@
 
 ### Added
 - `AppUp.OwnHubMiddleware` package: embedded ASP.NET Core release API with `AddAppUpOwnHubMiddleware` / `UseAppUpOwnHubMiddleware`, file-system storage (`release.json` per version, server-computed SHA-256 and size), REST endpoints for versions, optional changelogs, uploads, downloads and a `ReleaseManifest`-compatible `/latest`, path-traversal protection and host-managed authentication.
+- `MaxPages` option (default `10`) on `GitHubUpdateOptions`, `GitLabUpdateOptions`, `BitbucketUpdateOptions`, `GitVerseUpdateOptions` and `GiteeUpdateOptions` to bound paginated feed requests.
+
+### Changed
+- Provider release feeds now paginate until the last page or `MaxPages`: GitHub, GitVerse and Gitee follow `Link` headers (`rel="next"`) with an `X-Next-Page` fallback, GitLab uses `Link`/`X-Next-Page`, and Bitbucket Cloud follows `next` links for tags and downloads.
 
 ## [3.0.0] - 2026-12-25
 

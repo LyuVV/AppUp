@@ -232,4 +232,154 @@ public sealed class GitVerseUpdateSourceTests
         Assert.False(result.Succeeded);
         Assert.Contains("no download URL", result.Error, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public async Task GetReleases_PaginatesViaLinkHeaderAndSendsHeadersToAllPages()
+    {
+        var requestedUris = new List<Uri>();
+        var authorizations = new List<string?>();
+        var accepts = new List<string>();
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            requestedUris.Add(request.RequestUri!);
+            authorizations.Add(request.Headers.Authorization?.ToString());
+            accepts.Add(request.Headers.Accept.ToString());
+            bool isSecondPage = request.RequestUri!.Query.Contains("&page=2", StringComparison.Ordinal);
+            string json = isSecondPage
+                ? """[{ "tag_name": "v2.0.0", "draft": false, "published_at": "2026-03-01T00:00:00Z" }]"""
+                : """[{ "tag_name": "v1.0.0", "draft": false, "published_at": "2026-01-01T00:00:00Z" }]""";
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            };
+            if (!isSecondPage)
+            {
+                response.Headers.TryAddWithoutValidation(
+                    "Link",
+                    "<https://api.gitverse.test/repos/owner/repo/releases?per_page=20&page=2>; rel=\"next\"");
+            }
+
+            return response;
+        });
+
+        var options = CreateOptions();
+        options.Token = "secret-token";
+        var source = CreateSource(options, CreateClient(handler));
+
+        IReadOnlyList<ReleaseInfo> releases = await source.GetReleasesAsync();
+
+        Assert.Equal(["v2.0.0", "v1.0.0"], releases.Select(release => release.TagName));
+        Assert.Equal(2, requestedUris.Count);
+        Assert.All(authorizations, value => Assert.Equal("Bearer secret-token", value));
+        Assert.All(
+            accepts,
+            value => Assert.Contains("application/vnd.gitverse.object+json", value, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task GetReleases_StopsAtMaxPages()
+    {
+        int requestCount = 0;
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            requestCount++;
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]", Encoding.UTF8, "application/json"),
+            };
+            response.Headers.TryAddWithoutValidation("Link", "<https://api.gitverse.test/next>; rel=\"next\"");
+            return response;
+        });
+
+        var options = CreateOptions();
+        options.MaxPages = 2;
+        var source = CreateSource(options, CreateClient(handler));
+
+        IReadOnlyList<ReleaseInfo> releases = await source.GetReleasesAsync();
+
+        Assert.Empty(releases);
+        Assert.Equal(2, requestCount);
+    }
+
+    [Fact]
+    public async Task GetReleases_PaginatesViaXNextPageHeader()
+    {
+        var requestedUris = new List<Uri>();
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            requestedUris.Add(request.RequestUri!);
+            bool isSecondPage = request.RequestUri!.Query.Contains("&page=2", StringComparison.Ordinal);
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]", Encoding.UTF8, "application/json"),
+            };
+            if (!isSecondPage)
+            {
+                response.Headers.TryAddWithoutValidation("X-Next-Page", "2");
+            }
+
+            return response;
+        });
+
+        var source = CreateSource(CreateOptions(), CreateClient(handler));
+
+        await source.GetReleasesAsync();
+
+        Assert.Equal(2, requestedUris.Count);
+        Assert.Contains("page=2", requestedUris[1].Query, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetReleases_PaginatedRequestError_ThrowsWithStatus()
+    {
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            bool isSecondPage = request.RequestUri!.Query.Contains("&page=2", StringComparison.Ordinal);
+            if (isSecondPage)
+            {
+                return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                {
+                    Content = new StringContent("{\"message\":\"boom\"}", Encoding.UTF8, "application/json"),
+                };
+            }
+
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]", Encoding.UTF8, "application/json"),
+            };
+            response.Headers.TryAddWithoutValidation("X-Next-Page", "2");
+            return response;
+        });
+
+        var source = CreateSource(CreateOptions(), CreateClient(handler));
+
+        InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => source.GetReleasesAsync());
+
+        Assert.Contains("500", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetReleases_NonPositiveMaxPagesRequestsSinglePage()
+    {
+        int requestCount = 0;
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            requestCount++;
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]", Encoding.UTF8, "application/json"),
+            };
+            response.Headers.TryAddWithoutValidation("Link", "<https://api.gitverse.test/next>; rel=\"next\"");
+            return response;
+        });
+
+        var options = CreateOptions();
+        options.MaxPages = 0;
+        var source = CreateSource(options, CreateClient(handler));
+
+        await source.GetReleasesAsync();
+
+        Assert.Equal(1, requestCount);
+    }
 }

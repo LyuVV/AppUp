@@ -6,6 +6,9 @@ internal sealed class BitbucketPaginatedDto<T>
 {
     [JsonPropertyName("values")]
     public List<T>? Values { get; set; }
+
+    [JsonPropertyName("next")]
+    public string? Next { get; set; }
 }
 
 internal sealed class BitbucketTagDto

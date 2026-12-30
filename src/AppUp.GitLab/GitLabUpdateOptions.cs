@@ -17,4 +17,7 @@ public sealed class GitLabUpdateOptions
 
     /// <summary>Alternative GitLab API base address (self-managed GitLab or tests). Defaults to https://gitlab.com/api/v4.</summary>
     public Uri? ApiBaseAddress { get; set; }
+
+    /// <summary>Maximum number of release pages requested per call. Values below 1 are treated as 1. Defaults to 10.</summary>
+    public int MaxPages { get; set; } = 10;
 }

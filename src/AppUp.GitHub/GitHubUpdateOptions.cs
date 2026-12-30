@@ -20,4 +20,7 @@ public sealed class GitHubUpdateOptions
 
     /// <summary>Alternative GitHub API base address (tests, GitHub Enterprise). Defaults to https://api.github.com.</summary>
     public Uri? ApiBaseAddress { get; set; }
+
+    /// <summary>Maximum number of release pages requested per call. Values below 1 are treated as 1. Defaults to 10.</summary>
+    public int MaxPages { get; set; } = 10;
 }

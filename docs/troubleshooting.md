@@ -72,10 +72,10 @@ No release could be considered a candidate:
   (`myapp-1.2.0` is fine; `release-1.2.0` with `TagPrefix: "myapp-"` is not).
 - `TagPrefix` does not match the actual tags (case-insensitive comparison).
 - The only newer releases are marked as pre-release and `IncludePrereleases` is `false`.
-- The repository has more than 20 releases: only the first 20 returned by the API are checked
-  (`per_page=20`, no pagination; Bitbucket Cloud reads the first page of tags). Publish releases
-  in a dedicated repository or keep the latest releases of each application within the newest 20
-  entries.
+- The repository has more releases than the provider fetches: each provider stops after `MaxPages`
+  pages (default `10`; 20 releases per page for GitHub/GitLab/GitVerse/Gitee, 20 tags and 100
+  downloads per page for Bitbucket Cloud). Increase `MaxPages` if the feed is larger, or keep the
+  latest releases of each application within the fetched window.
 
 ### `GitHub Releases request failed with status 403 (Forbidden)`
 

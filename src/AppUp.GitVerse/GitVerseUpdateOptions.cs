@@ -20,4 +20,7 @@ public sealed class GitVerseUpdateOptions
 
     /// <summary>Alternative GitVerse API base address (tests). Defaults to https://api.gitverse.ru.</summary>
     public Uri? ApiBaseAddress { get; set; }
+
+    /// <summary>Maximum number of release pages requested per call. Values below 1 are treated as 1. Defaults to 10.</summary>
+    public int MaxPages { get; set; } = 10;
 }

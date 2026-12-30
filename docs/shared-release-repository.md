@@ -298,9 +298,9 @@ by every application reading the repository. Give each application a unique `Tag
 
 Keep in mind:
 
-- Only the first 20 releases returned by the GitHub API (`per_page=20`) are visible to the updater.
-  With many applications in one repository, keep each application's latest releases well within
-  that window.
+- The updater fetches GitHub releases page by page (`per_page=20`) up to `MaxPages` pages (default
+  `10`, i.e. 200 releases). With many applications in one repository, keep each application's
+  latest releases well within that window or increase `MaxPages`.
 - The release-notes body shown by the application (`LatestRelease.Body`) comes from the release
   `notes` / `--notes` argument.
 
