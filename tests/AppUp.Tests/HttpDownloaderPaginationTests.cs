@@ -130,4 +130,60 @@ public sealed class HttpDownloaderPaginationTests
 
         Assert.Equal("https://fallback.example.test/items?page=2", next?.AbsoluteUri);
     }
+
+    [Theory]
+    [InlineData("<https://other.example.test/items?page=2>; rel=\"next\"")]
+    [InlineData("<http://api.example.test/items?page=2>; rel=\"next\"")]
+    [InlineData("<https://api.example.test:8443/items?page=2>; rel=\"next\"")]
+    [InlineData("<https://api.example.test/items?per_page=20>; rel=\"next\"")]
+    public void GetNextPageUrl_LinkHeaderWithUnsafeTarget_ReturnsNull(string link)
+    {
+        using HttpResponseMessage response = CreateResponse(link);
+
+        Assert.Null(HttpDownloader.GetNextPageUrl(response));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not a link header")]
+    [InlineData("<unterminated; rel=\"next\"")]
+    [InlineData("< >; rel=\"next\"")]
+    [InlineData("<https://api.example.test/items?page=2>; rel=\"last\"")]
+    public void GetNextPageUrl_MalformedLinkHeader_ReturnsNull(string link)
+    {
+        using HttpResponseMessage response = CreateResponse(link);
+
+        Assert.Null(HttpDownloader.GetNextPageUrl(response));
+    }
+
+    [Fact]
+    public void GetNextPageUrl_RelativeLinkWithoutAnyBaseUrl_ReturnsNull()
+    {
+        using HttpResponseMessage response = CreateResponse("</items?page=2>; rel=\"next\"");
+        response.RequestMessage = null;
+
+        Assert.Null(HttpDownloader.GetNextPageUrl(response));
+    }
+
+    [Fact]
+    public void GetNextPageUrl_XNextPageHeaderWithoutExistingQuery_AddsPageQuery()
+    {
+        using HttpResponseMessage response = CreateResponse(
+            xNextPage: "2",
+            requestUrl: "https://api.example.test/items");
+
+        Uri? next = HttpDownloader.GetNextPageUrl(response);
+
+        Assert.Equal("https://api.example.test/items?page=2", next?.AbsoluteUri);
+    }
+
+    [Fact]
+    public void GetNextPageUrl_XNextPageHeaderRepeatingCurrentPage_ReturnsNull()
+    {
+        using HttpResponseMessage response = CreateResponse(
+            xNextPage: "2",
+            requestUrl: "https://api.example.test/items?page=2");
+
+        Assert.Null(HttpDownloader.GetNextPageUrl(response));
+    }
 }

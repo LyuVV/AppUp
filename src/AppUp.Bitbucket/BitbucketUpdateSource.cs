@@ -207,7 +207,8 @@ public sealed class BitbucketUpdateSource : IUpdateSource
             return null;
         }
 
-        return Uri.TryCreate(currentUrl, next, out Uri? nextUrl) && nextUrl != currentUrl
+        return Uri.TryCreate(currentUrl, next, out Uri? nextUrl)
+            && HttpDownloader.IsSafeNextPageUrl(currentUrl, nextUrl)
             ? nextUrl
             : null;
     }

@@ -45,7 +45,9 @@ Common source keys:
 Provider packages bind their own option class from `Updater:Source` (for example
 `GitHubUpdateOptions`). The same keys can be configured in code with
 `services.AddAppUpGitHub(o => { ... })`. Every provider option class also exposes `MaxPages`
-(default `10`) to bound how many feed pages are fetched per call.
+(default `10`) to bound how many feed pages are fetched per call. Next-page links are followed
+only when they stay on the same HTTP(S) origin as the current request, so API tokens are never
+forwarded to a different host advertised in a pagination header or response body.
 
 ## GitHub Releases (`AppUp.GitHub`)
 

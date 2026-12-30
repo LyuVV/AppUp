@@ -442,4 +442,115 @@ public sealed class BitbucketUpdateSourceTests
         Assert.Equal(1, downloadRequests);
         Assert.Equal(1, tagRequests);
     }
+
+    [Fact]
+    public async Task GetReleases_NonPositiveMaxPagesRequestsSinglePagePerFeed()
+    {
+        int downloadRequests = 0;
+        int tagRequests = 0;
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            bool isTags = request.RequestUri!.AbsolutePath.EndsWith("/refs/tags", StringComparison.Ordinal);
+            if (isTags)
+            {
+                tagRequests++;
+            }
+            else
+            {
+                downloadRequests++;
+            }
+
+            string json = isTags
+                ? """{ "values": [], "next": "https://api.bitbucket.test/next-tags" }"""
+                : """{ "values": [], "next": "https://api.bitbucket.test/next-downloads" }""";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            };
+        });
+
+        var options = CreateOptions();
+        options.MaxPages = 0;
+        var source = CreateSource(options, CreateClient(handler));
+
+        await source.GetReleasesAsync();
+
+        Assert.Equal(1, downloadRequests);
+        Assert.Equal(1, tagRequests);
+    }
+
+    [Fact]
+    public async Task GetReleases_CrossOriginNextLink_IsNotFollowed()
+    {
+        int downloadRequests = 0;
+        int tagRequests = 0;
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            bool isTags = request.RequestUri!.AbsolutePath.EndsWith("/refs/tags", StringComparison.Ordinal);
+            if (isTags)
+            {
+                tagRequests++;
+            }
+            else
+            {
+                downloadRequests++;
+            }
+
+            string json = isTags
+                ? """{ "values": [ { "name": "myapp-1.0.0", "date": "2026-01-01T00:00:00Z" } ], "next": "https://evil.example.test/next-tags" }"""
+                : """{ "values": [], "next": "https://evil.example.test/next-downloads" }""";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            };
+        });
+
+        var source = CreateSource(CreateOptions(), CreateClient(handler));
+
+        IReadOnlyList<ReleaseInfo> releases = await source.GetReleasesAsync();
+
+        Assert.Single(releases);
+        Assert.Equal(1, downloadRequests);
+        Assert.Equal(1, tagRequests);
+    }
+
+    [Fact]
+    public async Task GetReleases_PaginatedRequestError_ThrowsWithStatus()
+    {
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            bool isTags = request.RequestUri!.AbsolutePath.EndsWith("/refs/tags", StringComparison.Ordinal);
+            if (isTags)
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{ "values": [] }""", Encoding.UTF8, "application/json"),
+                };
+            }
+
+            bool isSecondPage = request.RequestUri!.Query.Contains("&page=2", StringComparison.Ordinal);
+            if (isSecondPage)
+            {
+                return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                {
+                    Content = new StringContent("{\"message\":\"boom\"}", Encoding.UTF8, "application/json"),
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{ "values": [], "next": "https://api.bitbucket.test/2.0/repositories/ws/repo/downloads?pagelen=100&page=2" }""",
+                    Encoding.UTF8,
+                    "application/json"),
+            };
+        });
+
+        var source = CreateSource(CreateOptions(), CreateClient(handler));
+
+        InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => source.GetReleasesAsync());
+
+        Assert.Contains("500", exception.Message, StringComparison.Ordinal);
+    }
 }

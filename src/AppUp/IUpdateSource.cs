@@ -209,7 +209,8 @@ public static class HttpDownloader
                         continue;
                     }
 
-                    if (Uri.TryCreate(currentUrl, target, out Uri? nextUrl))
+                    if (Uri.TryCreate(currentUrl, target, out Uri? nextUrl)
+                        && IsSafeNextPageUrl(currentUrl, nextUrl))
                     {
                         return nextUrl;
                     }
@@ -225,11 +226,46 @@ public static class HttpDownloader
                 && int.TryParse(rawNextPage, NumberStyles.Integer, CultureInfo.InvariantCulture, out int nextPage)
                 && nextPage > 0)
             {
-                return WithPageQuery(currentUrl, nextPage);
+                Uri candidate = WithPageQuery(currentUrl, nextPage);
+                if (IsSafeNextPageUrl(currentUrl, candidate))
+                {
+                    return candidate;
+                }
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Validates a pagination URL before it is requested: only absolute HTTP(S) links on the same
+    /// origin as the current page are accepted, and self-links are rejected.
+    /// </summary>
+    /// <param name="currentUrl">The URL of the page that advertised the next link.</param>
+    /// <param name="nextUrl">The resolved next-page URL.</param>
+    public static bool IsSafeNextPageUrl(Uri? currentUrl, Uri nextUrl)
+    {
+        ArgumentNullException.ThrowIfNull(nextUrl);
+        if (!nextUrl.IsAbsoluteUri)
+        {
+            return false;
+        }
+
+        if (!string.Equals(nextUrl.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(nextUrl.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (currentUrl is null || !currentUrl.IsAbsoluteUri)
+        {
+            return true;
+        }
+
+        return nextUrl != currentUrl
+            && string.Equals(nextUrl.Scheme, currentUrl.Scheme, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(nextUrl.Host, currentUrl.Host, StringComparison.OrdinalIgnoreCase)
+            && nextUrl.Port == currentUrl.Port;
     }
 
     private static List<(string Target, string Rel)> ParseLinkHeader(string header)

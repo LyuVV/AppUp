@@ -426,4 +426,57 @@ public sealed class GitHubUpdateSourceTests
 
         Assert.Equal(1, requestCount);
     }
+
+    [Fact]
+    public async Task GetReleases_PaginatesViaXNextPageHeader()
+    {
+        var requestedUris = new List<Uri>();
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            requestedUris.Add(request.RequestUri!);
+            bool isSecondPage = request.RequestUri!.Query.Contains("&page=2", StringComparison.Ordinal);
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]", Encoding.UTF8, "application/json"),
+            };
+            if (!isSecondPage)
+            {
+                response.Headers.TryAddWithoutValidation("X-Next-Page", "2");
+            }
+
+            return response;
+        });
+
+        var source = CreateSource(CreateOptions(), CreateClient(handler));
+
+        await source.GetReleasesAsync();
+
+        Assert.Equal(2, requestedUris.Count);
+        Assert.Contains("page=2", requestedUris[1].Query, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetReleases_CrossOriginNextLink_IsNotFollowed()
+    {
+        int requestCount = 0;
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            requestCount++;
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]", Encoding.UTF8, "application/json"),
+            };
+            response.Headers.TryAddWithoutValidation("Link", "<https://evil.example.test/next>; rel=\"next\"");
+            return response;
+        });
+
+        var options = CreateOptions();
+        options.Token = "secret-token";
+        var source = CreateSource(options, CreateClient(handler));
+
+        IReadOnlyList<ReleaseInfo> releases = await source.GetReleasesAsync();
+
+        Assert.Empty(releases);
+        Assert.Equal(1, requestCount);
+    }
 }
