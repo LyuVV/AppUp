@@ -1,3 +1,8 @@
+## [Unreleased]
+
+### Added
+- `AppUp.OwnHubMiddleware` package: embedded ASP.NET Core release API with `AddAppUpOwnHubMiddleware` / `UseAppUpOwnHubMiddleware`, file-system storage (`release.json` per version, server-computed SHA-256 and size), REST endpoints for versions, optional changelogs, uploads, downloads and a `ReleaseManifest`-compatible `/latest`, path-traversal protection and host-managed authentication.
+
 ## [3.0.0] - 2026-12-25
 
 ### Added
